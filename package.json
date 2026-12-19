@@ -1,0 +1,19 @@
+{
+  "name": "kaabo",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "bundle": "esbuild probe/client.js --bundle --format=iife --platform=browser --outfile=probe/bundle.js",
+    "probe": "npm run bundle && node probe/server.mjs",
+    "probe:testnet": "npm run bundle && TESTNET=1 node probe/server.mjs"
+  },
+  "dependencies": {
+    "@metamask/connect-stellar": "^0.3.0",
+    "@metamask/multichain-api-client": "^0.12.0",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "esbuild": "^0.28.2"
+  }
+}

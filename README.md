@@ -1,0 +1,41 @@
+# Kaabo
+
+*Kaabo* is Yoruba for "welcome". **Anyone can pay you. You sign once.**
+
+Since October 2026 every MetaMask account has a Stellar address. A fresh one can't receive its first dollar: it needs 1 XLM, then a manual "Activate" of USDC, or the send fails. The usual Stellar workaround, a claimable balance, doesn't show up in MetaMask at all.
+
+Kaabo finds USDC waiting for your address on the ledger. With one signature it creates your account, adds the USDC trustline and claims the money, while the sender covers reserves and fees. A second step makes the wallet fully yours: a capped slice of USDC becomes your own XLM, and the sender gets its reserves back.
+
+**Status: work in progress for Stellar Hacks: Full Orbit.** Only the probe below exists so far. The product is being built in the open.
+
+## Evidence so far (19 December 2026)
+
+Mainnet, with MetaMask, recipient `GA37…046U` starting at 0 XLM:
+
+| Step | Transaction |
+|---|---|
+| 1 USDC parked as a claimable balance (not visible in MetaMask) | [1341f534](https://horizon.stellar.org/transactions/1341f534697bc7e4ad81ca0ea2c983720de6b347809a69168c15e4675e33ee4d) |
+| One MetaMask signature: sponsored account + trustline + claim | [1001b4e4](https://horizon.stellar.org/transactions/1001b4e4f73879232682971cfb955cedb89208471bbd265ed9fb275d2f707522/operations) |
+| One MetaMask signature: 0.195 USDC → 1.6 XLM, sponsorships revoked | [1a582140](https://horizon.stellar.org/transactions/1a582140ba5cf7d4c05407e05888c667a2a550e27654054dae97b789405d9a6a/operations) |
+| Wallet pays on its own from MetaMask, with Kaabo closed | [ce17d086](https://horizon.stellar.org/transactions/ce17d086cac0bd68682b7bd0786103fa2aef8aab60bd48a3b421096a14423f7e) |
+
+Testnet: a balance parked by an unrelated sender was discovered from Horizon alone and claimed, upgraded and spent ([`probe/independent.mjs`](probe/independent.mjs)).
+
+## How to run the probe (testnet)
+
+Use Node 22.12 or later. No keys or wallet are needed for the dry runs.
+
+```sh
+npm install
+npm run probe:testnet          # local server on 127.0.0.1:3189 with a throwaway testnet sponsor
+node probe/dryrun2.mjs         # in a second terminal: send → claim → upgrade, signing with a local key
+node probe/independent.mjs     # standalone: outside sender, discovery, 8-op activation, independent payment
+```
+
+MetaMask only signs on Stellar mainnet today ([connect-stellar#19](https://github.com/MetaMask/connect-stellar/issues/19)), so the browser page in `probe/` runs against mainnet with a funded sponsor key in `~/.kaabo/sponsor.json`. That key is never in this repository.
+
+## Known limits
+
+- The probe gave the recipient an unconditional claim. Kaabo will split expiry exactly: the recipient before T, the sender at or after T.
+- MetaMask's prompt shows the maximum fee and doesn't say the sponsor pays it.
+- No user has tried Kaabo yet.
