@@ -2,9 +2,13 @@
 
 *Kaabo* is Yoruba for "welcome". **Anyone can pay you. You sign once.**
 
-Imagine a designer in Lagos whose client abroad owes her 20 USDC. Since October 2026 her MetaMask wallet has a Stellar address, so she shares it. It still can't take its first dollar. The account doesn't exist until someone deposits 1 XLM, and USDC needs a trustline (MetaMask's "Activate") before a payment can land. If the client sends anyway, the payment fails. The usual Stellar workaround is a *claimable balance*, which parks the money on the ledger for her address. MetaMask doesn't show those at all: no token, no activity, no notification. We checked on mainnet.
+**On 19 December 2026, 174 of the 200 most recent outstanding Circle USDC claimable balances on Stellar mainnet (1,898 USDC) were parked for addresses that couldn't take a plain USDC payment: 85 had no account, 89 no USDC trustline.** Run `npm run audit:mainnet` to measure it yourself; the script reads public Horizon data and takes about 15 seconds. It doesn't say who those recipients are or whether they know the money is there.
+
+Picture a designer in Lagos whose client abroad owes her 20 USDC. Since October 2026 her MetaMask wallet has a Stellar address, so she shares it. It still can't take its first dollar. The account doesn't exist until someone deposits 1 XLM, and USDC needs a trustline (MetaMask's "Activate") before a payment can land. If the client sends anyway, the payment fails. The usual Stellar workaround is a *claimable balance*, which parks the money on the ledger for her address. MetaMask doesn't show those at all: no token, no activity, no notification. We checked on mainnet.
 
 Kaabo is an inbox for that invisible money. It reads the ledger for USDC waiting for your address. Then **one signature** creates your account, adds the USDC trustline and claims the payment. By default the same transaction also makes the wallet fully yours: about 0.19 USDC is swapped for your own 1.6 XLM, and Kaabo's sponsor takes back the reserves it lent. After that the wallet works on its own in MetaMask, without Kaabo. Kaabo's sponsor pays the network fee, a fraction of a cent, and keeps nothing locked.
+
+Kaabo is also the way to pay. The sender types an address, and Kaabo checks whether it can receive. A ready wallet gets a plain payment. An address with no account or no USDC trustline gets a **parked** payment with an expiry: the recipient can claim it before then, and the sender can take it back after. Kaabo's sponsor carries the parked payment's reserve, so the sender needs only USDC. Exchange addresses that require a memo are refused. The first payment to someone parks; the next one goes direct. A recipient can also share a request link (`/pay/G…?amount=20`); the link only fills in the form and can't sign or send anything.
 
 Built for **Stellar Hacks: Full Orbit** (December 2026). MIT licence.
 
@@ -34,15 +38,17 @@ npm start        # builds the browser app, funds a throwaway sponsor from friend
 1. Open http://127.0.0.1:3190 and choose **Try with 5 test USDC**. A separate test sender buys 5 testnet USDC and parks it for a temporary wallet that lives only in this tab. Kaabo then finds the payment on the ledger like any other. This takes about 10 seconds.
 2. Choose **Send lookalike**. A 100 "USDC" from the wrong issuer arrives. It is shown with a warning and can't be selected.
 3. Keep **Fund my own reserves** selected and choose **Review claim**. The review shows what you receive, the capped swap and who pays the fee. **8 operations · one transaction** lists every step.
-4. Choose **Sign with test wallet**, then **Inspect on Stellar** to see the transaction on Horizon.
+4. Choose **Sign with test wallet**, then **Inspect on Stellar** to see the transaction on Stellar Expert.
 5. Optional: under **Test sender**, park a payment that expires in 30 seconds. After it expires, Kaabo refuses to claim it and the sender can take it back.
+6. **Send:** the wallet you just set up can now pay. Choose **Send USDC**, then **Open recipient wallet** to open a second temporary wallet in a new tab, and paste its address. Kaabo explains **Park for pickup**. Sign, then claim in the second tab. Send to the same address again, and this time it's a **Direct payment**. Expired parked payments appear under **View outbox** with **Take back**. **Request** creates a payment link.
 
 ### Tests
 
 ```sh
-npm test         # 18 offline tests: predicates, inbox refusals, transaction shapes, signature checks, wallet-side checks
-npm run e2e      # 8 tests on Testnet through the API, about 2 minutes (below)
-npm run test:ui  # 4 browser tests; needs Chrome and `npm start` running in another terminal
+npm test             # 37 offline tests: predicates, refusals, transaction shapes for every route, signature checks, wallet-side rebuilds
+npm run e2e          # 16 tests on Testnet through the API, about 4 minutes (below)
+npm run test:ui      # 7 browser tests, including two wallets in two tabs and request links; needs Chrome and `npm start` running
+npm run audit:mainnet  # the mainnet measurement above (read-only)
 ```
 
 `npm run e2e` runs this sequence:
@@ -52,6 +58,13 @@ npm run test:ui  # 4 browser tests; needs Chrome and `npm start` running in anot
 4. The same payment can't be claimed twice.
 5. The wallet then pays someone using its own XLM.
 6. An expired payment is refused to the recipient and reclaimed by the sender.
+7. The four acts of sending:
+   - a plain USDC payment to a fresh address fails on the ledger (`op_no_destination`);
+   - Kaabo parks it instead, with the sponsor carrying its reserve;
+   - the recipient claims it with one signature into an independent wallet;
+   - the next payment to the same address goes direct.
+8. A wallet still sponsored by Kaabo can't send through it until it becomes independent, and mainnet refuses to leave any wallet sponsored.
+9. A memo-required exchange address, a bad amount, a bad expiry and an empty sender are all refused before anything is signed.
 
 ## How it works
 
@@ -98,9 +111,11 @@ Every refusal has a plain-language message in the UI ([full list](docs/api.md#re
 - a payment that was already claimed;
 - a swap that would cost more than the cap;
 - a sponsor without enough XLM;
+- sending to an exchange address that requires a memo (SEP-29), to a frozen trustline, or to yourself;
+- sending from a wallet Kaabo still sponsors, or leaving a wallet sponsored on mainnet;
 - any signed transaction that differs by even one byte from the one Kaabo built.
 
-The browser rebuilds the transaction itself and checks the issuer, the account, the selected claims and the swap cap before it asks the wallet to sign.
+The browser rebuilds every transaction itself (claim, send, take back) and checks the issuer, the accounts, the amounts and the swap cap before it asks the wallet to sign.
 
 ## How Kaabo differs from nearby projects
 
@@ -126,8 +141,9 @@ The browser rebuilds the transaction itself and checks the issuer, the account, 
 - MetaMask signs Stellar transactions on mainnet only. It refuses Testnet ([connect-stellar#19](https://github.com/MetaMask/connect-stellar/issues/19)), so on Testnet use the temporary wallet or Varial.
 - The full 8-operation transaction has been signed by MetaMask on mainnet only in its two-signature form (the table above). Varial has not been checked live.
 - MetaMask's prompt shows a maximum fee and doesn't say the sponsor pays it. Kaabo says so on the review screen.
-- If someone chooses **Stay sponsored**, the sponsor keeps 1.5 XLM locked in that wallet until it becomes independent. A public deployment would need to require independence or limit the number of sponsored wallets; this local build doesn't.
-- Every activation uses the sponsor's sequence number, so two at the same moment race and the second has to be retried. A hosted version would give each request its own channel account.
+- **Stay sponsored** exists on Testnet only, to show both outcomes. On mainnet every claim makes the wallet independent, and only independent wallets can send through Kaabo. So the sponsor's XLM is locked only while a payment is parked, and the payment's expiry bounds how long. Kaabo also pays the network fee for every send; a public deployment would need rate limits for that.
+- Every transaction Kaabo builds uses the sponsor's sequence number, so two built at the same moment race and the second has to be rebuilt (`stale-transaction`). A hosted version would give each request its own channel account.
+- The sender side (direct, parked, take back, request links) is tested on Testnet only, not yet on mainnet.
 - It handles USDC only, at most 10 payments per transaction, and reads the latest 200 ledger entries per address.
 - Nobody outside the project has used Kaabo yet.
 
