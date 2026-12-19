@@ -16,7 +16,8 @@
     "prestart:mainnet": "npm run build",
     "probe": "npm run probe:bundle && node probe/server.mjs",
     "probe:testnet": "npm run probe:bundle && TESTNET=1 node probe/server.mjs",
-    "probe:bundle": "esbuild probe/client.js --bundle --format=iife --platform=browser --outfile=probe/bundle.js"
+    "probe:bundle": "esbuild probe/client.js --bundle --format=iife --platform=browser --outfile=probe/bundle.js",
+    "audit:mainnet": "node scripts/audit-mainnet.js"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
