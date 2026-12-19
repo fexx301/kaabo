@@ -13,6 +13,7 @@ import {
 } from "./html.js";
 import { wording } from "./refusals.js";
 import {
+  sponsored,
   exact,
   available,
   current,
@@ -74,7 +75,7 @@ export function home() {
       ? button("try", "Try with 5 test USDC " + icon(ArrowRight, 21)) +
         button("varial", icon(Wallet, 20) + " Connect Varial", "outline")
       : button("metamask", "Connect MetaMask " + icon(ArrowRight, 21)) +
-        button("lookup", icon(Search) + " Look up address", "outline")) +
+        button("connect-send", icon(Send) + " Send USDC", "outline")) +
     '</div><div class="hint">' +
     icon(ShieldCheck, 18) +
     (st.config.demo
@@ -105,6 +106,21 @@ export function modalBody() {
     button("close", icon(X, 22), "plain") +
     "</div>" +
     body;
+  if (st.dialog === "connect-send" && !st.config.demo)
+    return head(
+      "Send USDC",
+      "<p>Connect the wallet you want to pay from. You’ll review the amount and recipient before you sign.</p>" +
+        button(
+          "send-metamask",
+          icon(Wallet) + " MetaMask " + icon(ChevronRight),
+          "choice",
+        ) +
+        button(
+          "send-varial",
+          icon(Wallet) + " Varial (Freighter) " + icon(ChevronRight),
+          "choice",
+        ),
+    );
   if (st.dialog === "choose")
     return head(
       "Connect a wallet",
@@ -165,6 +181,10 @@ export function modalBody() {
     return head(
       "How it works",
       [
+        [
+          "Send by address",
+          "Choose Send USDC from your inbox. Enter a Stellar address to see whether the money will arrive directly or wait for pickup. You can take back an expired payment from your outbox.",
+        ],
         [
           "Find a payment",
           "A sender sets aside USDC for your Stellar address. Kaabo checks the ledger for it, even if your wallet has no activity.",
@@ -621,10 +641,12 @@ export function outbox() {
       "</div><h3>No parked payments</h3><p>Payments waiting for pickup appear here. Once a claim window closes, you can take the money back.</p></div>"
     );
   return st.outbox
-    .map((p, i) => {
+    .map((p) => {
       const ready = p.status === "reclaimable";
       return (
-        '<article class="outgoing" data-id="'+esc(p.id)+'"><div class="row"><strong>' +
+        '<article class="outgoing" data-id="' +
+        esc(p.id) +
+        '"><div class="row"><strong>' +
         exact(p.amount) +
         ' USDC</strong><span class="tag ' +
         (ready ? "ready" : "") +
@@ -648,7 +670,11 @@ export function outbox() {
             "</small>"
           : "") +
         (ready
-          ? button("take-" + esc(p.id), "Take back " + icon(ArrowLeft), "outline")
+          ? button(
+              "take-" + esc(p.id),
+              "Take back " + icon(ArrowLeft),
+              "outline",
+            )
           : "") +
         "</article>"
       );
@@ -673,6 +699,7 @@ export function senderPage() {
  <form id="payment" class="panel compose">
  <div class="row from"><span>From ${short(st.wallet.address)}</span><strong>${exact(st.inbox?.state.usdc || 0)} USDC</strong></div>
  ${temp() ? '<aside class="try-address">' + icon(FlaskConical, 21) + '<div><strong>Need a fresh address?</strong><small>Open a second wallet, copy its address and paste it below. Keep both tabs open.</small><a href="/?recipient=demo" target="_blank" rel="noopener noreferrer">Open recipient wallet ' + icon(ArrowUpRight, 16) + "</a></div></aside>" : ""}
+ ${sponsored() ? '<div class="notice"><div>Your reserves are still sponsored. Fund them from your USDC before sending.' + button("upgrade-sender", "Review wallet setup " + icon(ArrowRight), "plain") + "</div></div>" : ""}
  <label>Recipient’s Stellar address<textarea rows="2" name="to" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="off" placeholder="G…" required>${esc(d.to)}</textarea></label>
  <div id="routing" aria-live="polite">${routePreview()}</div>
  <div class="send-value"><label>Amount<input name="amount" value="${esc(d.amount)}" placeholder="0.00" inputmode="decimal" autocomplete="off" required aria-describedby="amount-issue"></label><span>USDC</span></div>

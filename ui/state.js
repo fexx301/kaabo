@@ -92,6 +92,11 @@ export function exact(value) {
     maximumFractionDigits: 7,
   });
 }
+export function sponsored() {
+  const state = st.inbox?.state;
+  return state?.accountSponsoredByUs || state?.trustlineSponsoredByUs;
+}
+
 export function amountIssue() {
   const d = st.draft;
   if (!d.amount) return "";
@@ -101,6 +106,7 @@ export function amountIssue() {
     Number(d.amount) > 1e9
   )
     return "bad-amount";
+  if (sponsored()) return "sender-sponsored";
   if (!st.inbox?.state.exists) return "sender-not-found";
   if (Number(d.amount) > (st.inbox.state.usdc ?? 0))
     return "sender-insufficient-usdc";

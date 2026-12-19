@@ -303,16 +303,52 @@ document.addEventListener("click", (e) => {
   if (!btn || st.busy || btn.disabled) return;
   const action = btn.dataset.act;
   switch (action) {
+    case "connect-send":
+      return open(action);
+    case "send-metamask":
+    case "send-varial":
     case "send-page":
     case "outbox":
       return run("Opening your outbox…", async () => {
+        if (action === "send-metamask" || action === "send-varial") {
+          await start(action.slice(5));
+        }
         if (st.wallet.kind === "view") return;
         st.sending = true;
-        try { await read() }catch(e){st.sending=false;throw e}
+        try {
+          await read();
+        } catch (e) {
+          st.sending = false;
+          throw e;
+        }
         st.receipt = null;
         st.lastDemo = null;
         st.draft = freshDraft();
         nextOutboxCheck = now() + 10;
+      }).then(() => {
+        if (
+          action === "outbox" &&
+          window.matchMedia("(max-width:900px)").matches
+        )
+          root.querySelector(".outbox")?.scrollIntoView({ block: "start" });
+      });
+    case "upgrade-sender":
+      return run("Reviewing your wallet reserves…", async () => {
+        const result = await api("activate", {
+          ...auth(),
+          balanceIds: [],
+          independent: true,
+        });
+        st.plan = inspect(
+          st.config,
+          st.wallet.address,
+          st.inbox,
+          [],
+          true,
+          result,
+        );
+        st.independent = true;
+        st.sending = false;
       });
     case "inbox":
       return run("Refreshing your inbox…", async () => {
@@ -322,6 +358,7 @@ document.addEventListener("click", (e) => {
         st.lastDemo = null;
       });
     case "reload-outbox":
+      outboxVersion++;
       return run(
         "Updating your outbox…",
         async () => {
@@ -559,12 +596,17 @@ async function refreshOutbox() {
   st.outboxError = !response;
   if (response) st.outbox = response.payments;
   const panel = root.querySelector("#outgoing");
-  if(panel) {
-    const expanded=new Set([...panel.querySelectorAll("details[open]")].map(el=>el.closest("article").dataset.id))
-    panel.innerHTML=outbox()
-    for (const el of panel.querySelectorAll("details"))el.open=expanded.has(el.closest("article").dataset.id)
+  if (panel) {
+    const expanded = new Set(
+      [...panel.querySelectorAll("details[open]")].map(
+        (el) => el.closest("article").dataset.id,
+      ),
+    );
+    panel.innerHTML = outbox();
+    for (const el of panel.querySelectorAll("details"))
+      el.open = expanded.has(el.closest("article").dataset.id);
   }
-  const nearest = (st.outbox??[])
+  const nearest = (st.outbox ?? [])
     .filter((p) => p.status === "waiting" && p.claimUntil)
     .map((p) => p.claimUntil + 1);
   nextOutboxCheck = Math.max(now() + 3, Math.min(now() + 12, ...nearest));
@@ -588,7 +630,12 @@ root.addEventListener("submit", (e) => {
     !["direct", "park"].includes(d.route)
   )
     return;
-  const intent = { ...d, kind: "send", amount: Number(d.amount).toFixed(7) };
+  const [whole, fraction = ""] = d.amount.split(".");
+  const intent = {
+    ...d,
+    kind: "send",
+    amount: Number(whole) + "." + fraction.padEnd(7, "0"),
+  };
   run("Checking the route and amount…", async () => {
     const plan = await api("send", {
       ...auth(),
