@@ -273,7 +273,7 @@ export function addressDetails(b) {
   return (
     "<details><summary>Payment details " +
     icon(ChevronRight, 14) +
-    "</summary><small>Balance sponsor</small><code>" +
+    "</summary><small>Sender</small><code>" +
     esc(b.sender) +
     "</code><small>Asset</small><code>" +
     esc(b.asset) +
@@ -437,6 +437,8 @@ export function dashboard() {
             "Keep the full payment in USDC. You may need XLM to send later.",
           ],
         ]
+          // On mainnet every wallet leaves independent, so there is no choice to show.
+          .filter(([id]) => id === "own" || !st.config.requireIndependence)
           .map(
             ([id, title, body]) =>
               '<label class="option"><input type="radio" name="setup" value="' +
