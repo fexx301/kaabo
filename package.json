@@ -9,7 +9,10 @@
     "bundle": "esbuild probe/client.js --bundle --format=iife --platform=browser --outfile=probe/bundle.js",
     "probe": "npm run bundle && node probe/server.mjs",
     "probe:testnet": "npm run bundle && TESTNET=1 node probe/server.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "start": "node src/server.js",
+    "start:mainnet": "KAABO_NETWORK=mainnet node src/server.js",
+    "e2e": "node --test --test-concurrency=1 test/testnet.e2e.js"
   },
   "dependencies": {
     "@metamask/connect-stellar": "^0.3.0",
