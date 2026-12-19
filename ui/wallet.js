@@ -1,3 +1,4 @@
+import { buildSend, buildSenderReclaim } from "../src/send.js";
 import {
   Keypair,
   Networks,
@@ -185,4 +186,80 @@ export function checkSignature(signed, plan, address) {
   const key = Keypair.fromPublicKey(address);
   if (!tx.signatures.some((sig) => key.verify(tx.hash(), sig.signature.value)))
     throw Error("missing-recipient-signature");
+}
+
+// Compare the exact XDR, including both expiry predicates, with the sender's form.
+// Reclaim uses the ledger balance ID from the outbox, never a destination from the form.
+export function inspectPayment(config, address, intent, plan) {
+  const net = checkNetwork(config);
+  const mismatch = () => {
+    throw Error("transaction-changed");
+  };
+  const { xdr, summary: s } = plan;
+  const tx = TransactionBuilder.fromXDR(xdr, net.passphrase);
+  const until = Number(tx.timeBounds?.maxTime);
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    plan.networkPassphrase !== net.passphrase ||
+    tx.source !== config.sponsor ||
+    !until ||
+    until > now + 330 ||
+    tx.signatures.length ||
+    s.to !== intent.to ||
+    s.amount !== intent.amount
+  )
+    mismatch();
+  const args = {
+    net,
+    sponsorAccount: new Account(
+      config.sponsor,
+      (BigInt(tx.sequence) - 1n).toString(),
+    ),
+    sender: address,
+  };
+  let expected;
+  if (intent.kind === "reclaim") {
+    if (intent.status !== "reclaimable" || s.route) mismatch();
+    expected = buildSenderReclaim({ ...args, balanceId: intent.id });
+  } else {
+    if (
+      !["direct", "park"].includes(intent.route) ||
+      s.route !== intent.route ||
+      s.reason !== intent.reason
+    )
+      throw Error("recipient-changed");
+    if (s.feePaidBy !== config.sponsor) mismatch();
+    if (s.route === "park") {
+      if (
+        s.reserveCarriedBy !== config.sponsor ||
+        !Number.isSafeInteger(s.expiresAt) ||
+        s.expiresAt <= now ||
+        Math.abs(s.expiresAt - (until - 300 + intent.seconds)) > 2
+      )
+        mismatch();
+    } else if (s.expiresAt !== null || s.reserveCarriedBy !== null) mismatch();
+    expected = buildSend({
+      ...args,
+      recipient: intent.to,
+      route: intent.route,
+      amount: intent.amount,
+      expiresAt: s.expiresAt,
+    });
+  }
+  const rebuilt = TransactionBuilder.cloneFrom(expected, {
+    timebounds: { minTime: 0, maxTime: until },
+  }).build();
+  if (
+    rebuilt.toXDR() !== xdr ||
+    JSON.stringify(tx.operations.map((o) => o.type)) !==
+      JSON.stringify(s.operations)
+  )
+    mismatch();
+  return {
+    ...plan,
+    summary: { ...s, kind: intent.kind, balanceId: intent.id },
+    expiry: Math.min(until - 20, now + 275, s.expiresAt ?? Infinity),
+    fee: Number(tx.fee) / 1e7,
+    hash: hex(tx.hash()),
+  };
 }
