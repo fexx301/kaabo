@@ -3,3 +3,7 @@ probe/bundle.js
 *.log
 .env*
 .DS_Store
+
+public/dist/
+test-results/
+playwright-report/
