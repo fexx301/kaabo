@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Kaabo probe</title>
+<style>body{font:15px system-ui;max-width:720px;margin:40px auto;padding:0 16px}button{font:inherit;padding:8px 14px;margin:4px 8px 4px 0}pre{background:#f4f4f4;padding:12px;white-space:pre-wrap;min-height:120px}code{word-break:break-all}</style>
+</head>
+<body>
+<h1>Kaabo probe (Stellar mainnet)</h1>
+<p>Use a <b>new, unfunded</b> MetaMask account. Nothing is spent from it: the sponsor pays reserves and fees.</p>
+<ol>
+<li><button id="connect">1. Connect MetaMask</button> <code id="addr"></code></li>
+<li><button id="send">2. Send 1 USDC to this address</button> then check: does MetaMask show anything incoming?</li>
+<li><button id="claim">3. Claim with one MetaMask signature</button> then check: does MetaMask show 1 USDC as active?</li>
+<li><button id="upgrade">4. Make my wallet independent</button> swaps ~0.2 USDC for 1.6 XLM and releases the sponsor. Then close this page and send from MetaMask.</li>
+</ol>
+<pre id="log"></pre>
+<script src="/bundle.js"></script>
+</body>
+</html>
