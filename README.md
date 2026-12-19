@@ -21,7 +21,9 @@ Built for **Stellar Hacks: Full Orbit** (December 2026). MIT licence.
 
 These came from the first experiment in [`probe/`](probe/README.md), which used two signatures. The product now builds the claim and the independence step as one 8-operation transaction. It has been tested on Testnet: [example](https://horizon-testnet.stellar.org/transactions/e89743016c708e239527189ec8813eae949daaa6c6c2ceebe6724b50a1faf645/operations). The same single signature through MetaMask on mainnet has not been run yet.
 
-**5 minutes: run it yourself on Testnet.** You need Node 22.12 or later. You don't need a wallet, keys or an account.
+## How to run
+
+**5 minutes, on Testnet.** You need Node 22.12 or later. You don't need a wallet, keys or an account.
 
 ```sh
 git clone https://github.com/fexx301/kaabo && cd kaabo
@@ -35,7 +37,7 @@ npm start        # builds the browser app, funds a throwaway sponsor from friend
 4. Choose **Sign with test wallet**, then **Inspect on Stellar** to see the transaction on Horizon.
 5. Optional: under **Test sender**, park a payment that expires in 30 seconds. After it expires, Kaabo refuses to claim it and the sender can take it back.
 
-**Deeper: the tests.**
+### Tests
 
 ```sh
 npm test         # 18 offline tests: predicates, inbox refusals, transaction shapes, signature checks, wallet-side checks
