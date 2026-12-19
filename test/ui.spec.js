@@ -296,7 +296,7 @@ test("ignore stale route responses and block memo-required, frozen and self paym
     route.fulfill({ json: { summary: { route: "direct", reason: "ready" } } }),
   );
   await page.getByText("Review payment").click();
-  await expect(page.getByRole("alert")).toContainText("wallet changed");
+  await expect(page.locator(".wrap.error")).toContainText("wallet changed");
   await expect(page.getByText("Sign with test wallet")).toHaveCount(0);
 });
 
