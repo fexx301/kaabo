@@ -125,3 +125,177 @@ test("simulated mainnet configuration keeps demo actions out of the page", async
   await expect(page.locator("dialog")).not.toContainText("Temporary");
   await expect(page.locator("dialog")).toContainText("MetaMask");
 });
+
+test("two temporary wallets park, claim, send direct, then take back a separate expired payment", async ({
+  page: sender,
+  context,
+}) => {
+  test.setTimeout(300000);
+  const shotSend = async (name) => shot(sender, "send-" + name);
+  const observe = (p) => {
+    p.on("pageerror", (e) => console.error(e.message));
+    p.on("response", async (r) => {
+      if (!r.url().includes("/api/")) return;
+      const action = r.url().split("/api/")[1];
+      if (action === "outbox" && r.ok()) return;
+      const body = await r.json().catch(() => ({}));
+      console.log(
+        action,
+        r.status(),
+        body.error ||
+          body.route ||
+          body.summary?.route ||
+          (action === "submit" ? body.hash : ""),
+      );
+    });
+  };
+  observe(sender);
+  await sender.setViewportSize({ width: 1440, height: 930 });
+  await sender.goto("/");
+  await sender.getByText("Try with 5 test USDC").click();
+  const claim = async (page) => {
+    await page.getByText("Review claim").click({ timeout: 60000 });
+    await page.getByText("Sign with test wallet").click({ timeout: 30000 });
+    await expect(
+      page.getByText("Payment claimed", { exact: true }),
+    ).toBeVisible();
+  };
+  await claim(sender);
+  await sender.getByText("Send USDC", { exact: true }).click();
+  async function fresh() {
+    const pending = context.waitForEvent("page");
+    await sender.getByText("Open recipient wallet").click();
+    const p = await pending;
+    observe(p);
+    await p.getByText("Copy address").waitFor();
+    await p.locator(".account").click();
+    const address = await p.locator("dialog code").textContent();
+    await p.keyboard.press("Escape");
+    return { p, address };
+  }
+  const { p: recipient, address } = await fresh();
+  const to = sender.locator("[name=to]"),
+    value = sender.locator("[name=amount]");
+  const review = sender.getByText("Review payment");
+  await to.fill(address);
+  await expect(sender.getByText("Park for pickup")).toBeVisible();
+  await expect(value).toHaveValue("");
+  await value.fill("0.1");
+  await expect(review).toBeDisabled();
+  await value.fill("1.2500001");
+  await shotSend("park");
+  await sender.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => sender.evaluate(() => document.documentElement.scrollWidth))
+    .toBe(390);
+  await shotSend("phone");
+  await review.click();
+  await expect(sender.getByText("Park this payment?")).toBeVisible();
+  await expect(sender.locator("main")).toContainText("1.2500001 USDC");
+  await shotSend("review");
+  await sender.getByText("Sign with test wallet").click();
+  await sender.getByText("View outbox").click({ timeout: 60000 });
+  await expect(sender.locator("#outgoing")).toContainText("Waiting");
+  await recipient.getByText("Refresh", { exact: true }).click();
+  await claim(recipient);
+  await sender.getByText("Refresh", { exact: true }).click();
+  await expect(sender.locator("#outgoing")).toContainText("No parked payments");
+  await to.fill(address);
+  await expect(sender.getByText("Direct payment")).toBeVisible();
+  await expect(sender.locator("[name=window]")).toBeHidden();
+  await value.fill("0.25");
+  await review.click();
+  await expect(sender.getByText("Send directly?")).toBeVisible();
+  await sender.getByText("Sign with test wallet").click();
+  await expect(sender.getByText("Payment delivered")).toBeVisible();
+  await sender.getByText("Back to send").click();
+  const third = await fresh();
+  await to.fill(third.address);
+  await sender.locator("[name=window]").selectOption("30");
+  await value.fill("1");
+  await review.click();
+  await sender.getByText("Sign with test wallet").click();
+  await sender.getByText("View outbox").click({ timeout: 60000 });
+  await expect(sender.getByText("Take back", { exact: true })).toBeVisible();
+  await sender.setViewportSize({ width: 1440, height: 930 });
+  await shotSend("outbox");
+  await sender.getByText("Take back", { exact: true }).click();
+  await expect(sender.getByText("Take back USDC?")).toBeVisible();
+  await sender.getByText("Sign with test wallet").click();
+  await expect(sender.getByText("Payment returned")).toBeVisible();
+  await sender.getByText("Back to send").click();
+  await expect(sender.locator("#outgoing")).toContainText("No parked payments");
+});
+
+test("ignore stale route responses and block memo-required, frozen and self payments", async ({
+  page,
+}) => {
+  const { Keypair } = await import("@stellar/stellar-sdk/base");
+  const [first, second, third, fourth] = Array.from({ length: 4 }, () =>
+    Keypair.random().publicKey(),
+  );
+  let own;
+  await page.route("**/api/inbox", async (route) => {
+    own = route.request().postDataJSON().address;
+    await route.fulfill({
+      json: {
+        balances: [],
+        state: { exists: true, hasTrustline: true, usdc: 12 },
+        independenceXlm: 0,
+      },
+    });
+  });
+  await page.route("**/api/outbox", (route) =>
+    route.fulfill({ json: { payments: [] } }),
+  );
+  await page.route("**/api/route", async (route) => {
+    const { address } = route.request().postDataJSON();
+    if (address === first)
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    await route.fulfill({
+      json:
+        address === first
+          ? { route: "direct", reason: "ready" }
+          : address === fourth
+            ? { route: "park", reason: "no-trustline" }
+            : {
+                route: "refuse",
+                reason:
+                  address === second
+                    ? "memo-required"
+                    : "recipient-not-authorized",
+              },
+    });
+  });
+  await page.goto("/?recipient=demo");
+  await page.getByText("Send USDC", { exact: true }).click();
+  const field = page.locator("[name=to]");
+  await field.fill(own);
+  await expect(page.getByText(/can't send to your own/)).toBeVisible();
+  const started = page.waitForRequest("**/api/route");
+  await field.fill(first);
+  await started;
+  const stale = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/route") &&
+      r.request().postDataJSON().address === first,
+  );
+  await field.fill(second);
+  await expect(page.getByText(/requires a memo/)).toBeVisible();
+  await stale;
+  await page.locator("[name=amount]").fill("1");
+  await expect(page.getByText("Review payment")).toBeDisabled();
+  await field.fill(third);
+  await expect(page.getByText(/has been frozen/)).toBeVisible();
+  await field.fill(fourth);
+  await expect(page.getByText(/has not activated USDC/)).toBeVisible();
+  await page.locator("[name=amount]").fill("1.00000001");
+  await expect(page.getByText("Review payment")).toBeDisabled();
+  await page.locator("[name=amount]").fill("1");
+  await page.route("**/api/send", (route) =>
+    route.fulfill({ json: { summary: { route: "direct", reason: "ready" } } }),
+  );
+  await page.getByText("Review payment").click();
+  await expect(page.getByRole("alert")).toContainText("wallet changed");
+  await expect(page.getByText("Sign with test wallet")).toHaveCount(0);
+});
