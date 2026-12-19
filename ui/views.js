@@ -36,6 +36,7 @@ import {
   FlaskConical,
   Inbox,
   LockKeyhole,
+  Link2,
   LogOut,
   Mail,
   MailOpen,
@@ -69,8 +70,9 @@ export function header() {
 }
 
 export function home() {
+  if (st.request) return requestLanding();
   return (
-    '<main class="wrap home"><section><div class="kicker"><span></span> USDC on Stellar</div><h1>Your Stellar<br><em>inbox.</em></h1><p class="lead">Find USDC waiting for you, even when your wallet shows zero. Claim it with one signature, or send USDC to a new address.</p><div class="actions">' +
+    '<main class="wrap home"><section><div class="kicker"><span></span> USDC on Stellar</div><h1>Your Stellar<br><em>inbox.</em></h1><p class="lead">Find USDC that MetaMask doesn’t show yet. Claim it with one signature, or send to a fresh Stellar address.</p><div class="actions">' +
     (st.config.demo
       ? button("try", "Try with 5 test USDC " + icon(ArrowRight, 21)) +
         button("varial", icon(Wallet, 20) + " Connect Varial", "outline")
@@ -120,6 +122,15 @@ export function modalBody() {
           icon(Wallet) + " Varial (Freighter) " + icon(ChevronRight),
           "choice",
         ),
+    );
+  if (st.dialog === "request")
+    return head(
+      "Request USDC",
+      `<p>Share your public address and an optional amount. The sender will check the route and approve the payment.</p>
+ <form id="request-form"><label>Amount in USDC (optional)<input inputmode="decimal" autocomplete="off" name="ask" placeholder="20"></label>
+ <small>Recipient · ${st.net.name}</small><code>${esc(st.wallet.address)}</code>
+ <small>Local links work on this computer only. Keep temporary wallet tabs open.</small>
+ <button class="primary">Create link ${icon(Link2)}</button><div id="request-url" role="status"></div></form>`,
     );
   if (st.dialog === "choose")
     return head(
@@ -362,6 +373,9 @@ export function dashboard() {
     name[st.wallet.kind] +
     '</div><h2>Payment inbox</h2></div><div class="actions">' +
     button("refresh", icon(RefreshCw) + " Refresh", "outline") +
+    (st.wallet.kind !== "view"
+      ? button("request", icon(Link2) + " Request", "outline")
+      : "") +
     (st.config.demo && st.wallet.kind !== "view"
       ? button("sender", icon(Plus) + " Test sender", "outline")
       : "") +
@@ -369,6 +383,13 @@ export function dashboard() {
       ? button("send-page", icon(Send) + " Send USDC", "primary")
       : "") +
     "</div></div>" +
+    (st.request
+      ? '<div class="notice">' +
+        icon(Link2) +
+        "<div>Payment request for " +
+        short(st.request.to) +
+        ". Claim test funds, then choose Send USDC to review it.</div></div>"
+      : "") +
     (st.lastDemo
       ? '<div class="notice">' +
         icon(MailOpen) +
@@ -549,15 +570,21 @@ export function done() {
       ? "<p>We lost contact during submission. Check this exact transaction before trying again. It may already have settled.</p>"
       : "<p>" +
         (s.claims ? usd(s.claimUsdc) + " claimed. " : "") +
-        (s.swap
+        (s.independent
           ? "Your wallet now covers its reserves."
-          : s.createsAccount || s.addsTrustline
-            ? "Kaabo is covering your new reserves."
+          : st.receipt.after?.accountSponsoredByUs ||
+              st.receipt.after?.trustlineSponsoredByUs
+            ? "Kaabo is covering your reserves."
             : "The payment is in your wallet.") +
         "</p>" +
-        (balance != null ? row("Wallet balance", usd(balance)) : "") +
+        walletDelta(st.receipt) +
         (s.swap ? row("XLM received", amount(s.swap.xlm) + " XLM") : "") +
         row("Network fee", "Paid by Kaabo")) +
+    (!unknown && s.independent && st.receipt.after && !temp()
+      ? '<div class="notice">You can now send without Kaabo. Open ' +
+        esc(name[st.wallet.kind]) +
+        " to pay from your own wallet.</div>"
+      : "") +
     '<div class="receipt">' +
     txLink(hash, "Inspect on Stellar") +
     "</div>" +
@@ -758,4 +785,35 @@ function outgoingReceipt() {
  ${button("outbox", park ? "View outbox" : "Back to send", unknown ? "outline" : "primary")}
  ${button("inbox", "Back to inbox", "plain")}
  </section></main>`;
+}
+
+function walletDelta({ before, after }) {
+  if (!before || !after)
+    return "<p>Refresh your inbox to confirm the new wallet balance.</p>";
+  const locked =
+    (after.accountSponsoredByUs ? 1 : 0) +
+    (after.trustlineSponsoredByUs ? 0.5 : 0);
+  return (
+    '<div class="delta"><small>Wallet · before → after</small>' +
+    row("USDC", exact(before.usdc || 0) + " → " + exact(after.usdc || 0)) +
+    (after.spareXlm != null
+      ? row(
+          "Spendable XLM",
+          exact(before.spareXlm || 0) + " → " + exact(after.spareXlm),
+        )
+      : "") +
+    row("Kaabo reserve locked", exact(locked) + " XLM") +
+    "<small>For this account and USDC trustline only.</small></div>"
+  );
+}
+
+function requestLanding() {
+  const { to, amount } = st.request;
+  return `<main class="wrap narrow"><section class="panel review">
+ <div class="kicker">${icon(Link2)} USDC request · ${st.net.name}</div>
+ <h2>${amount ? exact(amount) + " USDC" : "Send USDC"}</h2><small>Requested for</small><code>${esc(to)}</code>
+ <p>Verify the address with the recipient. You can edit the amount before signing.</p>
+ ${st.config.demo ? button("try", "Try with 5 test USDC " + icon(ArrowRight)) : button("send-metamask", "Connect MetaMask " + icon(Wallet))}
+ ${button("send-varial", "Connect Varial", "outline")}
+ ${button("cancel-request", "Dismiss request", "plain")}</section></main>`;
 }

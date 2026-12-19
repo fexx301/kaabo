@@ -233,7 +233,7 @@ export function serve(kaabo, { port = 3190, host = "127.0.0.1", publicDir = file
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     if (req.method === "GET" && !url.pathname.startsWith("/api/")) {
-      const file = normalize(join(publicDir, url.pathname === "/" ? "index.html" : url.pathname));
+      const file = normalize(join(publicDir, url.pathname === "/" || /^\/pay\/[^/]+$/.test(url.pathname) ? "index.html" : url.pathname));
       if (!file.startsWith(publicDir) || !existsSync(file) || !statSync(file).isFile()) return res.writeHead(404).end("not found");
       return res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
     }

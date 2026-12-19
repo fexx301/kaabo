@@ -84,3 +84,31 @@ test("a reclaim signature cannot be substituted for another balance", () => {
   assert.equal(inspect(intent.id).summary.balanceId, intent.id);
   assert.throws(() => inspect("0".repeat(71) + "1"), /transaction-changed/);
 });
+
+import { parseRequest, requestURL } from "../ui/requests.js";
+test("payment links carry only an address and optional exact decimal amount", () => {
+  const url = requestURL("http://localhost:3190", to, "20");
+  assert.equal(url, "http://localhost:3190/pay/" + to + "?amount=20");
+  assert.deepEqual(parseRequest(new URL(url)), { to, amount: "20" });
+  assert.deepEqual(parseRequest(new URL(url.split("?")[0])), {
+    to,
+    amount: "",
+  });
+  assert.throws(() => parseRequest(new URL(url + "&amount=500")), /bad-amount/);
+  assert.throws(
+    () => parseRequest(new URL(url.replace(to, "invalid"))),
+    /bad-address/,
+  );
+  for (const value of [
+    "-1",
+    "0",
+    "Infinity",
+    "1e2",
+    "1.00000001",
+    "999999999.0000003",
+  ])
+    assert.throws(
+      () => requestURL("http://localhost", to, value),
+      /bad-amount/,
+    );
+});

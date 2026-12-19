@@ -1,3 +1,4 @@
+import { parseRequest, requestURL } from "./requests.js";
 import { button, esc, icon, name, usd } from "./html.js";
 import { wording } from "./refusals.js";
 import {
@@ -190,6 +191,7 @@ async function init() {
   const c = await api("config");
   st.net = checkNetwork(c);
   st.config = c;
+  st.request = parseRequest(new URL(location.href));
 }
 
 async function start(kind, address) {
@@ -264,6 +266,7 @@ async function check() {
     st.receipt.unknown = false;
     await read(true);
     st.receipt.balance = st.inbox.state.usdc;
+    st.receipt.after = st.inbox.state;
   }
 }
 
@@ -273,6 +276,7 @@ async function sign() {
   checkSignature(signed, st.plan, st.wallet.address);
   if (st.plan.expiry <= now()) throw Error("stale-transaction");
   const { hash, summary } = st.plan;
+  const before = st.inbox.state;
   progress("Submitting to Stellar…");
   try {
     const result = await api("submit", { ...auth(), signed });
@@ -285,14 +289,15 @@ async function sign() {
       )
     )
       throw e;
-    st.receipt = { unknown: true, hash, summary };
+    st.receipt = { unknown: true, hash, summary, before };
     return;
   }
-  st.receipt = { hash, summary };
+  st.receipt = { hash, summary, before };
   st.plan = null;
   try {
     await read(true);
     st.receipt.balance = st.inbox.state.usdc;
+    st.receipt.after = st.inbox.state;
   } catch {
     st.inbox = null;
   }
@@ -303,6 +308,23 @@ document.addEventListener("click", (e) => {
   if (!btn || st.busy || btn.disabled) return;
   const action = btn.dataset.act;
   switch (action) {
+    case "request":
+      return open("request");
+    case "cancel-request":
+      st.request = null;
+      history.replaceState(null, "", "/");
+      render();
+      return;
+    case "copy-request": {
+      const result = modal.querySelector("#request-url");
+      const link = result.querySelector("code");
+      if (link)
+        navigator.clipboard.writeText(link.textContent).then(
+          () => (btn.textContent = "Copied"),
+          () => (btn.textContent = "Select the link above to copy"),
+        );
+      return;
+    }
     case "connect-send":
       return open(action);
     case "send-metamask":
@@ -324,6 +346,12 @@ document.addEventListener("click", (e) => {
         st.receipt = null;
         st.lastDemo = null;
         st.draft = freshDraft();
+        if (st.request) {
+          st.draft.amount = st.request.amount;
+          lookupRoute(st.request.to);
+          st.request = null;
+          history.replaceState(null, "", "/");
+        }
         nextOutboxCheck = now() + 10;
       }).then(() => {
         if (
@@ -487,6 +515,10 @@ document.addEventListener("change", (e) => {
     ?.focus({ preventScroll: true });
 });
 
+modal.addEventListener("input", () => {
+  const link = modal.querySelector("#request-url");
+  if (link) link.replaceChildren();
+});
 modal.addEventListener("submit", (e) => {
   e.preventDefault();
   const values = new FormData(e.target);
@@ -494,6 +526,24 @@ modal.addEventListener("submit", (e) => {
     return run("Checking address…", () =>
       start("view", values.get("address").trim()),
     );
+  if (e.target.id === "request-form") {
+    const result = modal.querySelector("#request-url");
+    try {
+      const link = requestURL(
+        location.origin,
+        st.wallet.address,
+        values.get("ask").trim(),
+      );
+      result.innerHTML =
+        "<code>" +
+        esc(link) +
+        "</code>" +
+        button("copy-request", "Copy payment link", "outline");
+    } catch (err) {
+      result.textContent = wording(err);
+    }
+    return;
+  }
   const value = Number(values.get("value"));
   run("Sending test payment…", () =>
     park(
@@ -661,6 +711,7 @@ init()
   .then(() => {
     if (
       st.config?.demo &&
+      location.pathname === "/" &&
       new URLSearchParams(location.search).get("recipient") === "demo"
     )
       run("Opening a fresh Testnet address…", () => start("demo"));

@@ -299,3 +299,34 @@ test("ignore stale route responses and block memo-required, frozen and self paym
   await expect(page.getByRole("alert")).toContainText("wallet changed");
   await expect(page.getByText("Sign with test wallet")).toHaveCount(0);
 });
+
+test("request link opens without signing and carries its reviewed amount into a funded demo", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/?recipient=demo");
+  await page.getByRole("button", { name: "Request", exact: true }).click();
+  await page.locator("[name=ask]").fill("1.2500001");
+  await page.getByText("Create link").click();
+  const url = await page.locator("#request-url code").textContent();
+  expect(url).toMatch(/\/pay\/G[A-Z2-7]{55}\?amount=1.2500001$/);
+  const payer = await context.newPage();
+  const actions = [];
+  payer.on("request", (req) => {
+    if (req.url().includes("/api/")) actions.push(req.url().split("/api/")[1]);
+  });
+  await payer.goto(url);
+  await expect(payer.locator("main h2")).toHaveText("1.2500001 USDC");
+  expect(actions).toEqual(["config"]);
+  await payer.getByText("Try with 5 test USDC").click();
+  await payer.getByText("Review claim").click({ timeout: 60000 });
+  await payer.getByText("Sign with test wallet").click();
+  await expect(payer.locator(".delta")).toContainText("0.00 XLM");
+  await payer.getByText("Send USDC", { exact: true }).click();
+  await expect(payer.getByText("Park for pickup")).toBeVisible();
+  await expect(payer.locator("[name=to]")).toHaveValue(
+    new URL(url).pathname.slice(5),
+  );
+  await expect(payer.locator("[name=amount]")).toHaveValue("1.2500001");
+  expect(actions).not.toContain("send");
+});

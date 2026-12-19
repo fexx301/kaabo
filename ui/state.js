@@ -1,4 +1,6 @@
+import { validAmount } from "./requests.js";
 export const st = {
+  request: null,
   sending: false,
   draft: freshDraft(),
   outbox: null,
@@ -100,12 +102,7 @@ export function sponsored() {
 export function amountIssue() {
   const d = st.draft;
   if (!d.amount) return "";
-  if (
-    !/^\d+(\.\d{1,7})?$/.test(d.amount) ||
-    Number(d.amount) <= 0 ||
-    Number(d.amount) > 1e9
-  )
-    return "bad-amount";
+  if (!validAmount(d.amount)) return "bad-amount";
   if (sponsored()) return "sender-sponsored";
   if (!st.inbox?.state.exists) return "sender-not-found";
   if (Number(d.amount) > (st.inbox.state.usdc ?? 0))
