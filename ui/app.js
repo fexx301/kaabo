@@ -155,7 +155,7 @@ function home() {
     (config.demo
       ? "Free test funds · Wallet lasts until reload"
       : "No XLM needed to start · Kaabo pays the network fee") +
-    '</div></section><div class="art"><img src="/post.png" alt="A green swallow bringing a sealed letter over the hills at sunrise"></div></main>'
+    '</div></section><div class="art"><img src="/post.jpg" alt="A green swallow bringing a sealed letter over the hills at sunrise"></div></main>'
   );
 }
 function footer() {
