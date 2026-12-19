@@ -1,0 +1,101 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Account, Keypair } from "@stellar/stellar-sdk/base";
+import { buildActivate } from "../src/build.js";
+import { NETWORKS } from "../src/config.js";
+import { connect, extension, inspect, checkSignature } from "../ui/wallet.js";
+import { messages } from "../ui/refusals.js";
+import { readFileSync } from "node:fs";
+
+const net = NETWORKS.testnet;
+const sponsor = Keypair.random().publicKey();
+const config = { ...net, network: "testnet", sponsor, demo: true };
+test("every documented refusal has an explanation", () => {
+  const text = readFileSync(
+    new URL("../docs/api.md", import.meta.url),
+    "utf8",
+  ).split("## Refusals")[1];
+  for (const [, code] of text.matchAll(/`([a-z-]+)`/g))
+    assert.ok(messages[code], code);
+});
+test("temporary signer and locally reconstructed quote bind every operation", async () => {
+  const wallet = await connect("demo", config);
+  const id = "0".repeat(72);
+  const snapshot = {
+    state: { exists: false },
+    balances: [{ id, asset: "USDC:" + net.usdcIssuer, amount: "5" }],
+  };
+  const tx = buildActivate({
+    net,
+    sponsorAccount: new Account(sponsor, "1"),
+    recipient: wallet.address,
+    state: snapshot.state,
+    balanceIds: [id],
+    independent: true,
+    swapMax: 0.2,
+  });
+  const plan = {
+    xdr: tx.toXDR(),
+    networkPassphrase: net.passphrase,
+    summary: {
+      feePaidBy: sponsor,
+      claims: 1,
+      claimUsdc: 5,
+      createsAccount: true,
+      addsTrustline: true,
+      independent: true,
+      operations: tx.operations.map((o) => o.type),
+      swap: { cost: 0.199, swapMax: 0.2, xlm: 1.6 },
+    },
+  };
+  const check = () =>
+    inspect(config, wallet.address, snapshot, [id], true, plan);
+  const result = check();
+  assert.equal(result.fee, 0.008);
+  checkSignature(await wallet.sign(result.xdr), result, wallet.address);
+  plan.summary.swap.swapMax = 0.21;
+  assert.throws(check, /transaction-changed/);
+  await assert.rejects(
+    connect("demo", {
+      ...NETWORKS.mainnet,
+      network: "mainnet",
+      sponsor,
+      demo: false,
+    }),
+    /wrong-network/,
+  );
+});
+test("reconnect immediately before signing and recover one sleeping port", async () => {
+  const ops = [];
+  const wallet = await extension(
+    {
+      requestAccess: async () => {
+        ops.push("connect");
+        return { address: sponsor };
+      },
+      signTransaction: async () => {
+        ops.push("sign");
+        return ops.length === 3
+          ? { error: { message: "Chrome port not connected" } }
+          : { signedTxXdr: "yes" };
+      },
+    },
+    "metamask",
+    NETWORKS.mainnet,
+  );
+  assert.equal(await wallet.sign("example"), "yes");
+  assert.deepEqual(ops, ["connect", "connect", "sign", "connect", "sign"]);
+});
+test("stop when the active wallet changes", async () => {
+  let n = 0;
+  const wallet = await extension(
+    {
+      requestAccess: async () => ({
+        address: n++ ? Keypair.random().publicKey() : sponsor,
+      }),
+    },
+    "metamask",
+    NETWORKS.mainnet,
+  );
+  await assert.rejects(wallet.sign("example"), /account-changed/);
+});

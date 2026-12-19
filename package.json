@@ -12,13 +12,29 @@
     "test": "node --test test/*.test.js",
     "start": "node src/server.js",
     "start:mainnet": "KAABO_NETWORK=mainnet node src/server.js",
-    "e2e": "node --test --test-concurrency=1 test/testnet.e2e.js"
+    "e2e": "node --test --test-concurrency=1 test/testnet.e2e.js",
+    "build": "node ui/bundle.mjs",
+    "prestart": "npm run build",
+    "prestart:mainnet": "npm run build",
+    "test:ui": "npm run build && playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/fraunces": "^5.3.2",
     "@metamask/connect-stellar": "^0.3.0",
     "@metamask/multichain-api-client": "^0.12.0",
     "@stellar/stellar-sdk": "^17.5.0",
-    "esbuild": "^0.28.2"
+    "@stellar/varial-sdk": "^7.0.0",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.94.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  },
+  "overrides": {
+    "@stellar/varial-sdk": {
+      "semver": "7.8.6"
+    }
+  }
 }
