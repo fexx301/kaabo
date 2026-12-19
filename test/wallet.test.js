@@ -1,3 +1,4 @@
+import { Networks } from "@stellar/stellar-sdk/base";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Account, Keypair } from "@stellar/stellar-sdk/base";
@@ -98,4 +99,41 @@ test("stop when the active wallet changes", async () => {
     NETWORKS.mainnet,
   );
   await assert.rejects(wallet.sign("example"), /account-changed/);
+});
+
+test("Varial checks the selected network again before opening a signing prompt", async () => {
+  let network = Networks.TESTNET;
+  let signed = false;
+  const wallet = await extension(
+    {
+      isConnected: async () => ({ isConnected: true }),
+      getNetwork: async () => ({ networkPassphrase: network }),
+      requestAccess: async () => ({ address: sponsor }),
+      signTransaction: async () => {
+        signed = true;
+      },
+    },
+    "varial",
+    net,
+  );
+  network = Networks.PUBLIC;
+  await assert.rejects(wallet.sign("example"), /wallet-network/);
+  assert.equal(signed, false);
+});
+
+test("a declined signature does not trigger a retry", async () => {
+  let prompts = 0;
+  const wallet = await extension(
+    {
+      requestAccess: async () => ({ address: sponsor }),
+      signTransaction: async () => {
+        prompts++;
+        return { error: { message: "User rejected request" } };
+      },
+    },
+    "metamask",
+    NETWORKS.mainnet,
+  );
+  await assert.rejects(wallet.sign("example"), /rejected/);
+  assert.equal(prompts, 1);
 });
