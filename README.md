@@ -4,7 +4,7 @@
 
 Since October 2026 every MetaMask account has a Stellar address. A fresh one can't receive its first dollar: it needs 1 XLM, then a manual "Activate" of USDC, or the send fails. The usual Stellar workaround, a claimable balance, doesn't show up in MetaMask at all.
 
-Kaabo finds USDC waiting for your address on the ledger. With one signature it creates your account, adds the USDC trustline and claims the money, while the sender covers reserves and fees. A second step makes the wallet fully yours: a capped slice of USDC becomes your own XLM, and the sender gets its reserves back.
+Kaabo finds USDC waiting for your address on the ledger. With one signature it creates your account, adds the USDC trustline and claims the money. Kaabo's sponsor account pays the fees and lends the reserves. By default the same signature also makes the wallet fully yours: a capped slice of the USDC (about 0.2) becomes your own XLM, and the sponsor gets its reserves back. Its only lasting cost is the transaction fee, a fraction of a cent.
 
 **Status: work in progress for Stellar Hacks: Full Orbit.** The engine and its API are working and tested on testnet. The browser UI is not built yet.
 
@@ -43,3 +43,5 @@ MetaMask only signs on Stellar mainnet today ([connect-stellar#19](https://githu
 - The first mainnet probe gave the recipient an unconditional claim. The engine now splits expiry exactly: the recipient before T, the sender at or after T.
 - MetaMask's prompt shows the maximum fee and doesn't say the sponsor pays it.
 - No user has tried Kaabo yet.
+- If someone skips independence (`independent: false`), the sponsor keeps 1.5 XLM locked in that wallet. A public deployment would need to require independence or limit sponsored wallets; this local build doesn't.
+- Every activation uses the sponsor's sequence number, so two at the same moment race and the second must be retried. A hosted version would give each request its own channel account.

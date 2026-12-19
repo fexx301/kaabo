@@ -25,7 +25,7 @@ connect wallet → inbox → (show balances + refusals) → activate → wallet 
 
 `{ address, balanceIds?, independent = true }`
 
-Without `balanceIds`, every claimable balance is claimed (up to 10).
+Without `balanceIds`, Kaabo claims the claimable balances, up to 10 per transaction.
 
 Returns `{ xdr, networkPassphrase, hash, summary }`, where `summary` is:
 
