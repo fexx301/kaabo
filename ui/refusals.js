@@ -33,6 +33,15 @@ export const messages = {
   "stale-transaction":
     "This review has expired. Get a fresh review before signing.",
   "bad-address": "Enter a Stellar account address beginning with G.",
+  "same-address": "You can't send to your own address.",
+  "bad-amount": "Enter an amount above zero with at most 7 decimal places.",
+  "bad-expiry": "Choose how long the recipient has to claim, between the minimum shown and 30 days.",
+  "sender-not-found": "This sending address isn't active on Stellar yet. Fund it before sending.",
+  "sender-insufficient-usdc": "Your wallet doesn't hold enough Circle USDC for this payment.",
+  "memo-required": "This address belongs to a service that requires a memo, such as an exchange. Kaabo won't send without one; use the service's own deposit instructions.",
+  "recipient-not-authorized": "This address can't receive USDC right now. Its USDC access has been frozen.",
+  "recipient-limit": "This address has set a USDC limit lower than this payment.",
+  "recipient-changed": "The recipient's wallet changed while you were reviewing. Nothing was sent. Check again.",
   "horizon-unavailable":
     "The Stellar network did not respond. Please refresh your inbox.",
   "varial-needed":
