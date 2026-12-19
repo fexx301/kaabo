@@ -4,7 +4,8 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import { Account, Asset, Claimant, Keypair, Operation as Op, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
-import { NETWORKS, BASE_RESERVE, MAX_CLAIMS_PER_TX } from "./config.js";
+import { NETWORKS, BASE_RESERVE, MAX_CLAIMS_PER_TX, MAX_EXPIRY_SECONDS } from "./config.js";
+import { buildSend, buildSenderReclaim, classifyOutbox, recipientRoute, senderUsdc } from "./send.js";
 import { fetchInbox } from "./inbox.js";
 import { buildActivate, buildPark, buildReclaim, independenceXlm, recipientState, usdc } from "./build.js";
 import { quoteIndependence } from "./quote.js";
@@ -33,6 +34,8 @@ async function horizonSubmit(net, tx) {
   if (/op_over_source_max|op_too_few_offers/.test(all)) throw Error("swap-above-cap");
   if (/op_cannot_claim/.test(all)) throw Error("not-claimable-now");
   if (/tx_bad_seq|tx_too_late/.test(all)) throw Error("stale-transaction");
+  if (/op_underfunded/.test(all)) throw Error("sender-insufficient-usdc");
+  if (/op_no_trust|op_no_destination|op_not_authorized/.test(all)) throw Error("recipient-changed");
   if (/insufficient|low_reserve|underfunded/.test(all)) throw Error("sponsor-unfunded");
   throw Error("ledger-refused " + all);
 }
@@ -75,7 +78,8 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
   const routes = {
     async config() {
       return { network: net.name, passphrase: net.passphrase, sponsor: sponsor.publicKey(), usdcIssuer: net.usdcIssuer,
-        minClaimUsdc: net.minClaimUsdc, swapCapUsdc: net.swapCapUsdc, demo: !!demoSender };
+        minClaimUsdc: net.minClaimUsdc, swapCapUsdc: net.swapCapUsdc, minExpirySeconds: net.minExpirySeconds,
+        maxExpirySeconds: MAX_EXPIRY_SECONDS, demo: !!demoSender };
     },
 
     async inbox({ address }) {
@@ -118,6 +122,61 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       };
     },
 
+    // How a payment to `address` would travel right now: direct, park, or refuse (with the reason).
+    async route({ address }) {
+      const { route, reason } = recipientRoute(await horizonGet(net, "/accounts/" + address), net);
+      return { route, reason };
+    },
+
+    // The sender's half: one transaction for the sender's wallet to sign, routed by the recipient's readiness.
+    async send({ address, to, amount, expiresIn = 7 * 86400 }) {
+      if (to === address) throw Error("same-address");
+      const value = Number(amount);
+      if (!(value > 0 && value <= 1e9) || !/^\d+(\.\d{1,7})?$/.test(String(amount))) throw Error("bad-amount");
+      const [senderJson, recipientJson, sponsorJson] = await Promise.all(
+        [address, to, sponsor.publicKey()].map((id) => horizonGet(net, "/accounts/" + id)));
+      if (!senderJson) throw Error("sender-not-found");
+      const { route, reason, room } = recipientRoute(recipientJson, net);
+      if (route === "refuse") throw Error(reason);
+      if (senderUsdc(senderJson, net) < value) throw Error("sender-insufficient-usdc");
+      let expiresAt = null;
+      if (route === "direct" && room < value) throw Error("recipient-limit");
+      if (route === "park") {
+        if (value < net.minClaimUsdc) throw Error("below-minimum");
+        if (!(expiresIn >= net.minExpirySeconds && expiresIn <= MAX_EXPIRY_SECONDS)) throw Error("bad-expiry");
+        // Two claimants: the sponsor carries 2 base reserves until the payment is claimed or reclaimed.
+        if (!sponsorJson || spareXlm(sponsorJson) < 2 * BASE_RESERVE + 0.01) throw Error("sponsor-unfunded");
+        expiresAt = Math.floor(Date.now() / 1000 + expiresIn);
+      }
+      const tx = buildSend({ net, sponsorAccount: new Account(sponsorJson.account_id, sponsorJson.sequence),
+        sender: address, recipient: to, amount: value, route, expiresAt });
+      const hash = tx.hash().toString("hex");
+      pending.set(address, { hash, until: Date.now() / 1000 + PENDING_TTL });
+      return {
+        xdr: tx.toXDR(), networkPassphrase: net.passphrase, hash,
+        summary: { route, reason, to, amount: value.toFixed(7), expiresAt, feePaidBy: sponsor.publicKey(),
+          reserveCarriedBy: route === "park" ? sponsor.publicKey() : null, operations: tx.operations.map((o) => o.type) },
+      };
+    },
+
+    // Payments this address parked that nobody has claimed yet; "reclaimable" once they expire.
+    async outbox({ address }) {
+      const page = await horizonGet(net, `/claimable_balances?claimant=${address}&limit=200&order=desc`);
+      return { payments: classifyOutbox(page?._embedded.records ?? [], address, net, Date.now() / 1000) };
+    },
+
+    async reclaim({ address, balanceId }) {
+      const p = (await routes.outbox({ address })).payments.find((x) => x.id === balanceId);
+      if (!p) throw Error("balance-unavailable");
+      if (p.status !== "reclaimable") throw Error("not-claimable-now");
+      const sponsorJson = await horizonGet(net, "/accounts/" + sponsor.publicKey());
+      const tx = buildSenderReclaim({ net, sponsorAccount: new Account(sponsorJson.account_id, sponsorJson.sequence), sender: address, balanceId });
+      const hash = tx.hash().toString("hex");
+      pending.set(address, { hash, until: Date.now() / 1000 + PENDING_TTL });
+      return { xdr: tx.toXDR(), networkPassphrase: net.passphrase, hash, summary: { amount: p.amount, to: p.to, operations: ["claimClaimableBalance"] } };
+    },
+
+    // The wallet's signature is checked against the exact transaction built for it, then the sponsor countersigns.
     async submit({ address, signed }) {
       const p = pending.get(address);
       if (!p || p.until < Date.now() / 1000) throw Error("stale-transaction");
@@ -187,6 +246,7 @@ export function serve(kaabo, { port = 3190, host = "127.0.0.1", publicDir = file
       for await (const chunk of req) { raw += chunk; if (raw.length > 20_000) throw Error("too-large"); }
       const input = raw ? JSON.parse(raw) : {};
       if ("address" in input && !StrKey.isValidEd25519PublicKey(input.address)) throw Error("bad-address");
+      if ("to" in input && !StrKey.isValidEd25519PublicKey(input.to)) throw Error("bad-address");
       if (name !== "config" && !("address" in input) && name !== "demo/reclaim") throw Error("bad-address");
       send(200, await fn(input));
     } catch (e) {

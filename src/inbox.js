@@ -15,7 +15,8 @@ export function classify(records, address, net, now) {
       id: r.id,
       amount: r.amount,
       asset: r.asset,
-      sender: r.sponsor,
+      // The other claimant is the sender. `sponsor` is whoever carries the reserve, which is Kaabo for payments sent through it.
+      sender: r.claimants.find((c) => c.destination !== address)?.destination ?? r.sponsor,
       createdAt: r.last_modified_time,
       claimUntil: mine ? claimDeadline(mine.predicate) : null,
       refusal,
