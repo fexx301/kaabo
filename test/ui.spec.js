@@ -81,7 +81,7 @@ test("sponsored first claim, later independence, then sender reclaim", async ({
   await page.getByText("Stay sponsored").click({ timeout: 60000 });
   await page.getByText("Review claim").click();
   await expect(page.getByText(/5 operations/)).toBeVisible();
-  await expect(page.getByText("Maximum exchange")).toHaveCount(0);
+  await expect(page.getByText("Swapped for XLM")).toHaveCount(0);
   await page.getByText("Sign with test wallet").click();
   await expect(
     page.getByText("Payment claimed", { exact: true }),

@@ -43,8 +43,10 @@ const short = (a) => esc(a?.slice(0, 6)) + "…" + esc(a?.slice(-6));
 const amount = (v) =>
   Number(v).toLocaleString("en-US", {
     minimumFractionDigits: 2,
-    maximumFractionDigits: 7,
+    maximumFractionDigits: v && Math.abs(v) < 0.01 ? 7 : 2,
   });
+// Bounds round outward so "at least" and "at most" stay true after rounding.
+const bound = (v, dir) => amount(Math[dir](Number(v) * 100) / 100);
 const now = () => Math.floor(Date.now() / 1000);
 const usd = (v) => amount(v) + " USDC";
 const name = {
@@ -112,6 +114,7 @@ function toast(msg) {
 }
 async function read(reset = false) {
   const next = await api("inbox", auth());
+  next.balances.sort((a, b) => available(b) - available(a)); // stable: newest first within each group
   inbox = next;
   if (reset)
     selected = new Set(
@@ -371,7 +374,13 @@ function payment(b, i) {
         "></label>") +
     '<div class="paytext"><strong>' +
     title +
-    "</strong><small>Source " +
+    "</strong><small>" +
+    (b.asset === "native"
+      ? "Native XLM"
+      : b.asset.split(":")[1] === config.usdcIssuer
+        ? "Issued by Circle"
+        : "Issued by " + short(b.asset.split(":")[1]) + ", not Circle") +
+    " · from " +
     short(b.sender) +
     "</small></div><b>" +
     amount(b.amount) +
@@ -539,8 +548,10 @@ function review() {
       "+" + usd(s.claimUsdc),
     ) +
     (swap
-      ? row("Estimated exchange", "−" + usd(swap.cost)) +
-        row("Maximum exchange", usd(swap.swapMax)) +
+      ? row(
+          "Swapped for XLM",
+          "−" + usd(swap.cost) + " <small>(at most " + bound(swap.swapMax, "ceil") + ")</small>",
+        ) +
         row("XLM received", "+" + amount(swap.xlm) + " XLM") +
         "<p>Your wallet will cover its own reserves and have 0.1 XLM more for fees. The exchange may use your existing balance.</p>"
       : "") +
@@ -551,7 +562,7 @@ function review() {
     ) +
     (swap
       ? "<small>At least " +
-        usd(after - swap.swapMax) +
+        bound(after - swap.swapMax, "floor") + " USDC" +
         " after this exchange.</small>"
       : "") +
     "</div>" +
@@ -755,7 +766,7 @@ async function park(route, params, label) {
   const before = new Set(inbox.balances.map((b) => b.id));
   const result = await api("demo/" + route, { ...auth(), ...params });
   lastDemo = { label, hash: result.hash };
-  progress("Reading the updated ledger…");
+  progress("Finding it on the Stellar ledger…");
   await read(true);
   if (route === "park")
     for (const b of inbox.balances)
@@ -855,7 +866,7 @@ document.addEventListener("click", (e) => {
     case "try":
       return run("Creating a temporary wallet…", async () => {
         await start("demo");
-        progress("Sending 5 test USDC from a separate wallet…");
+        progress("A stranger is buying 5 test USDC and setting it aside for you…");
         await park("park", { amount: 5 }, "5 test USDC sent to this address.");
       });
     case "demo":
