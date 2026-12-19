@@ -31,12 +31,13 @@ export const name = {
   view: "Read only",
 };
 
+// A readable explorer page; the raw Horizon record is one click away from it.
 export const txLink = (hash, label = "View transaction") =>
-  '<a class="link" target="_blank" rel="noopener noreferrer" href="' +
-  st.net.horizon +
-  "/transactions/" +
+  '<a class="link" target="_blank" rel="noopener noreferrer" href="https://stellar.expert/explorer/' +
+  (st.net.name === "mainnet" ? "public" : "testnet") +
+  "/tx/" +
   encodeURIComponent(hash) +
-  '/operations">' +
+  '">' +
   esc(label) +
   " " +
   icon(ArrowUpRight, 16) +

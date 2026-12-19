@@ -146,11 +146,10 @@ function render() {
   tick();
   if (
     !st.wallet &&
-    st.config.demo &&
     window.matchMedia("(max-width:740px)").matches
   ) {
     const h = root.querySelector(".connect");
-    h.setAttribute("aria-label", "Connect wallet");
+    h?.setAttribute("aria-label", "Connect wallet");
   }
   if (st.busy) {
     for (const btn of root.querySelectorAll("button,input,select,textarea"))
