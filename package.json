@@ -6,17 +6,17 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "bundle": "esbuild probe/client.js --bundle --format=iife --platform=browser --outfile=probe/bundle.js",
-    "probe": "npm run bundle && node probe/server.mjs",
-    "probe:testnet": "npm run bundle && TESTNET=1 node probe/server.mjs",
-    "test": "node --test test/*.test.js",
     "start": "node src/server.js",
     "start:mainnet": "KAABO_NETWORK=mainnet node src/server.js",
-    "e2e": "node --test --test-concurrency=1 test/testnet.e2e.js",
     "build": "node ui/bundle.mjs",
+    "test": "node --test test/*.test.js",
+    "e2e": "node --test --test-concurrency=1 test/testnet.e2e.js",
+    "test:ui": "npm run build && playwright test",
     "prestart": "npm run build",
     "prestart:mainnet": "npm run build",
-    "test:ui": "npm run build && playwright test"
+    "probe": "npm run probe:bundle && node probe/server.mjs",
+    "probe:testnet": "npm run probe:bundle && TESTNET=1 node probe/server.mjs",
+    "probe:bundle": "esbuild probe/client.js --bundle --format=iife --platform=browser --outfile=probe/bundle.js"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
