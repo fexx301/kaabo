@@ -1,9 +1,10 @@
 import http from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import os from "node:os";
 import { Account, Asset, Claimant, Keypair, Operation as Op, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
-import { NETWORKS, BASE_RESERVE } from "./config.js";
+import { NETWORKS, BASE_RESERVE, MAX_CLAIMS_PER_TX } from "./config.js";
 import { fetchInbox } from "./inbox.js";
 import { buildActivate, buildPark, buildReclaim, independenceXlm, recipientState, usdc } from "./build.js";
 import { quoteIndependence } from "./quote.js";
@@ -83,10 +84,12 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       return { state, independenceXlm: independenceXlm(state), balances };
     },
 
+    // shortcut: every activation spends the sponsor's sequence number, so two concurrent activations race and
+    // the second submit fails as stale-transaction. Upgrade to a channel account per request before hosting publicly.
     async activate({ address, balanceIds, independent = true }) {
       const { state, balances } = await routes.inbox({ address });
       const claimable = balances.filter((b) => !b.refusal);
-      const ids = balanceIds ?? claimable.map((b) => b.id);
+      const ids = balanceIds ?? claimable.slice(0, MAX_CLAIMS_PER_TX).map((b) => b.id);
       for (const id of ids) {
         const b = balances.find((x) => x.id === id);
         if (!b) throw Error("balance-unavailable"); // claimed already, reclaimed, or never existed
@@ -167,7 +170,7 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
 
-export function serve(kaabo, { port = 3190, host = "127.0.0.1", publicDir = new URL("../public/", import.meta.url).pathname } = {}) {
+export function serve(kaabo, { port = 3190, host = "127.0.0.1", publicDir = fileURLToPath(new URL("../public/", import.meta.url)) } = {}) {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     if (req.method === "GET" && !url.pathname.startsWith("/api/")) {
@@ -195,7 +198,8 @@ export function serve(kaabo, { port = 3190, host = "127.0.0.1", publicDir = new 
   }).listen(port, host);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// fileURLToPath keeps this true for paths with spaces, non-ASCII characters and Windows drives.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const network = process.env.KAABO_NETWORK ?? "testnet";
   const kaabo = await createKaabo({ network });
   const port = Number(process.env.PORT ?? 3190);
