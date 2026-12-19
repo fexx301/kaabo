@@ -87,6 +87,27 @@ test("reconnect immediately before signing and recover one sleeping port", async
   assert.equal(await wallet.sign("example"), "yes");
   assert.deepEqual(ops, ["connect", "connect", "sign", "connect", "sign"]);
 });
+test("a dropped MetaMask port is retried on a fresh adapter, not the one holding the dead port", async () => {
+  const made = [];
+  const wallet = await extension(
+    () => {
+      const id = made.length;
+      const adapter = {
+        requestAccess: async () => ({ address: sponsor }),
+        signTransaction: async () =>
+          id === 0
+            ? { error: { message: "Chrome port not connected" } }
+            : { signedTxXdr: "signed-by-" + id },
+      };
+      made.push(adapter);
+      return adapter;
+    },
+    "metamask",
+    NETWORKS.mainnet,
+  );
+  assert.equal(await wallet.sign("example"), "signed-by-1");
+  assert.equal(made.length, 2);
+});
 test("stop when the active wallet changes", async () => {
   let n = 0;
   const wallet = await extension(

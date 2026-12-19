@@ -27,7 +27,11 @@ function response(r) {
   return r;
 }
 
-export async function extension(adapter, kind, net) {
+// `source` is an adapter or a function that makes one. A function lets a dropped MetaMask port be replaced:
+// an adapter that remembers its address skips reconnecting in requestAccess(), so retrying on it reuses the dead port.
+export async function extension(source, kind, net) {
+  const fresh = typeof source === "function" ? source : () => source;
+  let adapter = fresh();
   const access = async () => {
     if (kind === "varial") {
       if (!response(await adapter.isConnected()).isConnected)
@@ -64,6 +68,7 @@ export async function extension(adapter, kind, net) {
             )
           )
             throw e;
+          adapter = fresh();
         }
       }
     },
@@ -88,7 +93,7 @@ export async function connect(kind, config) {
   if (kind === "metamask" && net.name === "mainnet") {
     const { MetaMaskStellarAdapter } =
       await import("../node_modules/@metamask/connect-stellar/dist/adapter.mjs");
-    return extension(new MetaMaskStellarAdapter(), kind, net);
+    return extension(() => new MetaMaskStellarAdapter(), kind, net);
   }
   if (kind === "varial") {
     const sdk = await import("@stellar/varial-sdk");
