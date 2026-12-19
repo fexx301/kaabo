@@ -1,8 +1,38 @@
 import { button, esc, icon, name, usd } from "./html.js";
 import { wording } from "./refusals.js";
-import { api, auth, available, current, deadline, demoIds, now, read, st, temp } from "./state.js";
-import { dashboard, done, footer, header, home, modalBody, review } from "./views.js";
-import { checkNetwork, checkSignature, connect, inspect } from "./wallet.js";
+import {
+  freshDraft,
+  amountIssue,
+  api,
+  auth,
+  available,
+  current,
+  deadline,
+  demoIds,
+  now,
+  read,
+  st,
+  temp,
+} from "./state.js";
+import {
+  senderPage,
+  outbox,
+  routePreview,
+  dashboard,
+  done,
+  footer,
+  header,
+  home,
+  modalBody,
+  review,
+} from "./views.js";
+import {
+  inspectPayment,
+  checkNetwork,
+  checkSignature,
+  connect,
+  inspect,
+} from "./wallet.js";
 import { StrKey } from "@stellar/stellar-sdk/base";
 import { AlertTriangle, LoaderCircle, X } from "lucide";
 const root = document.querySelector("#app"),
@@ -28,6 +58,16 @@ function close() {
 }
 
 function tick() {
+  if (
+    st.sending &&
+    !st.busy &&
+    !st.plan &&
+    !st.receipt &&
+    !st.dialog &&
+    st.outbox?.length &&
+    now() >= nextOutboxCheck
+  )
+    refreshOutbox();
   const el = document.querySelector("#expiry");
   if (el && st.plan) {
     const remaining = st.plan.expiry - now();
@@ -60,7 +100,15 @@ function tick() {
 
 function render() {
   document.title =
-    (st.receipt ? "Receipt" : st.plan ? "Review" : st.wallet ? "Inbox" : "Kaabo") +
+    (st.receipt
+      ? "Receipt"
+      : st.plan
+        ? "Review"
+        : st.sending
+          ? "Send"
+          : st.wallet
+            ? "Inbox"
+            : "Kaabo") +
     " · " +
     (st.config?.demo ? "Stellar Testnet" : "Stellar");
   const alert = st.error
@@ -83,8 +131,17 @@ function render() {
   root.innerHTML =
     header() +
     alert +
-    (st.receipt ? done() : st.plan ? review() : st.inbox ? dashboard() : home()) +
+    (st.receipt
+      ? done()
+      : st.plan
+        ? review()
+        : st.sending
+          ? senderPage()
+          : st.inbox
+            ? dashboard()
+            : home()) +
     footer();
+  updateForm();
   tick();
   if (
     !st.wallet &&
@@ -95,7 +152,7 @@ function render() {
     h.setAttribute("aria-label", "Connect wallet");
   }
   if (st.busy) {
-    for (const btn of root.querySelectorAll("button,input"))
+    for (const btn of root.querySelectorAll("button,input,select,textarea"))
       btn.disabled = true;
     root.insertAdjacentHTML(
       "beforeend",
@@ -136,7 +193,8 @@ async function init() {
 }
 
 async function start(kind, address) {
-  const w = kind === "view" ? { kind, address } : await connect(kind, st.config);
+  const w =
+    kind === "view" ? { kind, address } : await connect(kind, st.config);
   if (!StrKey.isValidEd25519PublicKey(w.address)) throw Error("bad-address");
   if (
     kind !== "view" &&
@@ -144,6 +202,7 @@ async function start(kind, address) {
     w.address !== st.wallet.address
   )
     throw Error("account-changed");
+  resetSender();
   st.wallet = w;
   st.inbox = null;
   st.receipt = null;
@@ -178,7 +237,14 @@ async function prepare() {
     balanceIds: ids,
     independent: st.independent,
   });
-  st.plan = inspect(st.config, st.wallet.address, st.inbox, ids, st.independent, result);
+  st.plan = inspect(
+    st.config,
+    st.wallet.address,
+    st.inbox,
+    ids,
+    st.independent,
+    result,
+  );
 }
 
 async function check() {
@@ -214,7 +280,7 @@ async function sign() {
   } catch (e) {
     st.plan = null;
     if (
-      /^(already-claimed|not-claimable-now|sponsor-unfunded|missing-recipient-signature|transaction-changed|unreadable-transaction|swap-above-cap|stale-transaction|ledger-refused)\b/.test(
+      /^(recipient-changed|recipient-limit|sender-insufficient-usdc|already-claimed|not-claimable-now|sponsor-unfunded|missing-recipient-signature|transaction-changed|unreadable-transaction|swap-above-cap|stale-transaction|ledger-refused)\b/.test(
         e.message,
       )
     )
@@ -237,6 +303,41 @@ document.addEventListener("click", (e) => {
   if (!btn || st.busy || btn.disabled) return;
   const action = btn.dataset.act;
   switch (action) {
+    case "send-page":
+    case "outbox":
+      return run("Opening your outbox…", async () => {
+        if (st.wallet.kind === "view") return;
+        st.sending = true;
+        try { await read() }catch(e){st.sending=false;throw e}
+        st.receipt = null;
+        st.lastDemo = null;
+        st.draft = freshDraft();
+        nextOutboxCheck = now() + 10;
+      });
+    case "inbox":
+      return run("Refreshing your inbox…", async () => {
+        await read(true);
+        resetSender();
+        st.receipt = null;
+        st.lastDemo = null;
+      });
+    case "reload-outbox":
+      return run(
+        "Updating your outbox…",
+        async () => {
+          await read();
+          nextOutboxCheck = now() + 10;
+        },
+        false,
+      );
+    case "edit":
+      st.plan = null;
+      st.error = "";
+      render();
+      if (st.draft.to) lookupRoute(st.draft.to);
+      return;
+    case "retry-route":
+      return lookupRoute(st.draft.to);
     case "retry":
       return run("Opening Kaabo…", init);
     case "clear":
@@ -259,6 +360,7 @@ document.addEventListener("click", (e) => {
       );
     case "disconnect":
       return run("Disconnecting…", async () => {
+        resetSender();
         const old = st.wallet;
         st.wallet = st.inbox = st.plan = st.receipt = st.lastDemo = null;
         st.selected.clear();
@@ -268,7 +370,9 @@ document.addEventListener("click", (e) => {
     case "try":
       return run("Creating a temporary wallet…", async () => {
         await start("demo");
-        progress("A stranger is buying 5 test USDC and setting it aside for you…");
+        progress(
+          "A stranger is buying 5 test USDC and setting it aside for you…",
+        );
         await park("park", { amount: 5 }, "5 test USDC sent to this address.");
       });
     case "demo":
@@ -279,7 +383,7 @@ document.addEventListener("click", (e) => {
     case "again":
     case "back":
       return run("Reading your inbox…", async () => {
-        await read(action === "again");
+        await read(action === "again" || !st.inbox?.balances.some(available));
         st.plan = st.receipt = null;
         st.lastDemo = null;
       });
@@ -298,6 +402,19 @@ document.addEventListener("click", (e) => {
       );
     case "check":
       return run("Checking the transaction hash…", check);
+  }
+  if (action.startsWith("take-")) {
+    const payment = st.outbox?.find((p) => p.id === action.slice(5));
+    if (!payment || payment.status !== "reclaimable") return;
+    return run("Checking the expired payment…", async () => {
+      const plan = await api("reclaim", { ...auth(), balanceId: payment.id });
+      st.plan = inspectPayment(
+        st.config,
+        st.wallet.address,
+        { kind: "reclaim", ...payment },
+        plan,
+      );
+    });
   }
   if (action.startsWith("reclaim-")) {
     const b = st.inbox.balances[Number(action.split("-")[1])];
@@ -366,8 +483,138 @@ modal.addEventListener("click", (e) => {
       close();
   }
 });
+let routeVersion = 0,
+  debounce,
+  nextOutboxCheck = 0,
+  outboxVersion = 0;
+function resetSender() {
+  st.draft = freshDraft();
+  st.sending = false;
+  st.outbox = null;
+  st.outboxError = false;
+  routeVersion++;
+  outboxVersion++;
+  clearTimeout(debounce);
+}
+function updateForm() {
+  const form = root.querySelector("#payment");
+  if (!form) return;
+  const d = st.draft;
+  const issue = amountIssue();
+  form.querySelector("#routing").innerHTML = routePreview();
+  form.querySelector("#window").hidden = d.route !== "park";
+  form.querySelector("#amount-issue").textContent = issue
+    ? wording(issue) +
+      (issue === "below-minimum"
+        ? " Minimum " + usd(st.config.minClaimUsdc) + "."
+        : "")
+    : "";
+  form.querySelector("#review-payment").disabled = !!(
+    st.busy ||
+    issue ||
+    !d.amount ||
+    !["direct", "park"].includes(d.route)
+  );
+}
+function lookupRoute(address) {
+  const d = st.draft,
+    version = ++routeVersion;
+  clearTimeout(debounce);
+  Object.assign(d, { to: address, route: null, reason: "", checking: false });
+  if (address === st.wallet.address) d.reason = "same-address";
+  else if (address && !StrKey.isValidEd25519PublicKey(address))
+    d.reason = "bad-address";
+  else if (address) {
+    d.checking = true;
+    debounce = setTimeout(async () => {
+      try {
+        const result = await api("route", { address });
+        if (version !== routeVersion) return;
+        d.route = result.route;
+        d.reason = result.reason;
+      } catch {
+        if (version === routeVersion) d.reason = "horizon-unavailable";
+      } finally {
+        if (version === routeVersion) {
+          d.checking = false;
+          updateForm();
+        }
+      }
+    }, 270);
+  }
+  updateForm();
+}
+async function refreshOutbox() {
+  const version = ++outboxVersion;
+  nextOutboxCheck = now() + 25;
+  const response = await api("outbox", auth()).catch(() => null);
+  if (
+    version !== outboxVersion ||
+    !st.sending ||
+    st.busy ||
+    st.plan ||
+    st.receipt
+  )
+    return;
+  st.outboxError = !response;
+  if (response) st.outbox = response.payments;
+  const panel = root.querySelector("#outgoing");
+  if(panel) {
+    const expanded=new Set([...panel.querySelectorAll("details[open]")].map(el=>el.closest("article").dataset.id))
+    panel.innerHTML=outbox()
+    for (const el of panel.querySelectorAll("details"))el.open=expanded.has(el.closest("article").dataset.id)
+  }
+  const nearest = (st.outbox??[])
+    .filter((p) => p.status === "waiting" && p.claimUntil)
+    .map((p) => p.claimUntil + 1);
+  nextOutboxCheck = Math.max(now() + 3, Math.min(now() + 12, ...nearest));
+}
+root.addEventListener("input", (e) => {
+  if (st.busy || e.target.form?.id !== "payment") return;
+  const input = e.target;
+  if (input.name === "to") return lookupRoute(input.value.trim());
+  if (input.name === "amount") st.draft.amount = input.value.trim();
+  if (input.name === "window") st.draft.seconds = Number(input.value);
+  updateForm();
+});
+root.addEventListener("submit", (e) => {
+  if (e.target.id !== "payment") return;
+  e.preventDefault();
+  const d = st.draft;
+  if (
+    st.busy ||
+    !d.amount ||
+    amountIssue() ||
+    !["direct", "park"].includes(d.route)
+  )
+    return;
+  const intent = { ...d, kind: "send", amount: Number(d.amount).toFixed(7) };
+  run("Checking the route and amount…", async () => {
+    const plan = await api("send", {
+      ...auth(),
+      to: intent.to,
+      amount: intent.amount,
+      expiresIn: intent.seconds,
+    });
+    if (
+      plan.summary.route !== intent.route ||
+      plan.summary.reason !== intent.reason
+    ) {
+      lookupRoute(intent.to);
+      throw Error("recipient-changed");
+    }
+    st.plan = inspectPayment(st.config, st.wallet.address, intent, plan);
+  });
+});
 setInterval(tick, 1000);
 
 init()
   .catch((e) => (st.error = wording(e)))
-  .finally(render);
+  .finally(render)
+  .then(() => {
+    if (
+      st.config?.demo &&
+      new URLSearchParams(location.search).get("recipient") === "demo"
+    )
+      run("Opening a fresh Testnet address…", () => start("demo"));
+  });

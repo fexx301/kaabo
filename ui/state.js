@@ -1,4 +1,8 @@
 export const st = {
+  sending: false,
+  draft: freshDraft(),
+  outbox: null,
+  outboxError: false,
   net: undefined,
   config: undefined,
   wallet: undefined,
@@ -45,6 +49,21 @@ export async function api(route, data = {}) {
 
 export async function read(reset = false) {
   const next = await api("inbox", auth());
+  // A sender is also the fallback claimant. Keep outgoing balances out of the inbox.
+  if (st.wallet?.kind !== "view" && (next.balances.length || st.sending)) {
+    try {
+      const { payments } = await api("outbox", auth());
+      st.outbox = payments;
+      st.outboxError = false;
+    } catch {
+      st.outboxError = true;
+    }
+    const outgoing = new Set(st.outbox?.map((p) => p.id));
+    next.balances = next.balances.filter((b) => !outgoing.has(b.id));
+  } else if (!next.balances.length) {
+    st.outbox = [];
+    st.outboxError = false;
+  }
   next.balances.sort((a, b) => available(b) - available(a)); // stable: newest first within each group
   st.inbox = next;
   if (reset)
@@ -55,4 +74,37 @@ export async function read(reset = false) {
         .map((b) => b.id),
     );
   else st.selected = new Set(current().map((b) => b.id));
+}
+
+export function freshDraft() {
+  return {
+    to: "",
+    amount: "",
+    seconds: 604800,
+    route: null,
+    reason: "",
+    checking: false,
+  };
+}
+export function exact(value) {
+  return Number(value).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 7,
+  });
+}
+export function amountIssue() {
+  const d = st.draft;
+  if (!d.amount) return "";
+  if (
+    !/^\d+(\.\d{1,7})?$/.test(d.amount) ||
+    Number(d.amount) <= 0 ||
+    Number(d.amount) > 1e9
+  )
+    return "bad-amount";
+  if (!st.inbox?.state.exists) return "sender-not-found";
+  if (Number(d.amount) > (st.inbox.state.usdc ?? 0))
+    return "sender-insufficient-usdc";
+  if (d.route === "park" && Number(d.amount) < st.config.minClaimUsdc)
+    return "below-minimum";
+  return "";
 }

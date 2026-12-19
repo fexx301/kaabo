@@ -1,7 +1,51 @@
-import { amount, bound, button, esc, icon, labels, name, row, short, txLink, usd } from "./html.js";
+import {
+  amount,
+  bound,
+  button,
+  esc,
+  icon,
+  labels,
+  name,
+  row,
+  short,
+  txLink,
+  usd,
+} from "./html.js";
 import { wording } from "./refusals.js";
-import { available, current, deadline, demoIds, st, temp, total } from "./state.js";
-import { AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Clock3, Copy, ExternalLink, FlaskConical, Inbox, LockKeyhole, LogOut, Mail, MailOpen, Plus, RefreshCw, Search, Send, ShieldCheck, Wallet, X } from "lucide";
+import {
+  exact,
+  available,
+  current,
+  deadline,
+  demoIds,
+  st,
+  temp,
+  total,
+} from "./state.js";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Clock3,
+  Copy,
+  ExternalLink,
+  FlaskConical,
+  Inbox,
+  LockKeyhole,
+  LogOut,
+  Mail,
+  MailOpen,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldCheck,
+  Wallet,
+  X,
+} from "lucide";
 export function header() {
   return (
     '<header><div class="wrap nav"><div class="brand"><img src="/mark.svg" alt="">Kaabo</div><nav>' +
@@ -25,7 +69,7 @@ export function header() {
 
 export function home() {
   return (
-    '<main class="wrap home"><section><div class="kicker"><span></span> USDC on Stellar</div><h1>Your Stellar<br><em>inbox.</em></h1><p class="lead">Find USDC waiting for you, even when your wallet shows zero. Claim it with one signature.</p><div class="actions">' +
+    '<main class="wrap home"><section><div class="kicker"><span></span> USDC on Stellar</div><h1>Your Stellar<br><em>inbox.</em></h1><p class="lead">Find USDC waiting for you, even when your wallet shows zero. Claim it with one signature, or send USDC to a new address.</p><div class="actions">' +
     (st.config.demo
       ? button("try", "Try with 5 test USDC " + icon(ArrowRight, 21)) +
         button("varial", icon(Wallet, 20) + " Connect Varial", "outline")
@@ -299,7 +343,10 @@ export function dashboard() {
     '</div><h2>Payment inbox</h2></div><div class="actions">' +
     button("refresh", icon(RefreshCw) + " Refresh", "outline") +
     (st.config.demo && st.wallet.kind !== "view"
-      ? button("sender", icon(Plus) + " Test sender", "primary")
+      ? button("sender", icon(Plus) + " Test sender", "outline")
+      : "") +
+    (st.wallet.kind !== "view"
+      ? button("send-page", icon(Send) + " Send USDC", "primary")
       : "") +
     "</div></div>" +
     (st.lastDemo
@@ -388,6 +435,7 @@ export function dashboard() {
 }
 
 export function review() {
+  if (st.plan.summary.kind) return outgoingReview();
   const s = st.plan.summary,
     swap = s.swap;
   const after = (st.inbox.state.usdc || 0) + s.claimUsdc;
@@ -408,7 +456,11 @@ export function review() {
     (swap
       ? row(
           "Swapped for XLM",
-          "−" + usd(swap.cost) + " <small>(at most " + bound(swap.swapMax, "ceil") + ")</small>",
+          "−" +
+            usd(swap.cost) +
+            " <small>(at most " +
+            bound(swap.swapMax, "ceil") +
+            ")</small>",
         ) +
         row("XLM received", "+" + amount(swap.xlm) + " XLM") +
         "<p>Your wallet will cover its own reserves and have 0.1 XLM more for fees. The exchange may use your existing balance.</p>"
@@ -420,7 +472,8 @@ export function review() {
     ) +
     (swap
       ? "<small>At least " +
-        bound(after - swap.swapMax, "floor") + " USDC" +
+        bound(after - swap.swapMax, "floor") +
+        " USDC" +
         " after this exchange.</small>"
       : "") +
     "</div>" +
@@ -447,13 +500,16 @@ export function review() {
     button(
       "sign",
       icon(LockKeyhole) +
-        (temp() ? "Sign with test wallet" : "Sign with " + name[st.wallet.kind]),
+        (temp()
+          ? "Sign with test wallet"
+          : "Sign with " + name[st.wallet.kind]),
     ) +
     '<small class="secure" id="expiry"></small></section></main>'
   );
 }
 
 export function done() {
+  if (st.receipt.summary.kind) return outgoingReceipt();
   const { hash, summary: s, unknown, balance } = st.receipt;
   return (
     '<main class="wrap narrow"><section class="panel done"><div class="seal">' +
@@ -485,12 +541,194 @@ export function done() {
     '<div class="receipt">' +
     txLink(hash, "Inspect on Stellar") +
     "</div>" +
+    (!unknown
+      ? button("send-page", icon(Send) + " Send USDC", "primary")
+      : "") +
     (unknown ? button("check", "Check confirmation " + icon(RefreshCw)) : "") +
-    button(
-      "again",
-      "Back to inbox " + icon(ArrowRight),
-      unknown ? "outline" : "primary",
-    ) +
+    button("again", "Back to inbox " + icon(ArrowRight), "outline") +
     "</section></main>"
   );
+}
+
+const dateTime = (t) =>
+  new Date(t * 1000).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "long",
+  });
+function routeMessage(reason) {
+  switch (reason) {
+    case "ready":
+      return [
+        "Direct payment",
+        "This wallet accepts Circle USDC. The payment goes straight to the recipient with no claim step.",
+      ];
+    case "no-account":
+      return [
+        "Park for pickup",
+        "This address has no Stellar account yet. Kaabo will set the USDC aside until the recipient claims it or the window closes.",
+      ];
+    case "no-trustline":
+      return [
+        "Park for pickup",
+        "This account has not activated USDC. Kaabo will set the payment aside so the recipient can activate and claim it together.",
+      ];
+    default:
+      return ["Payment unavailable", wording(reason)];
+  }
+}
+
+export function routePreview() {
+  const d = st.draft;
+  if (d.checking)
+    return (
+      '<div class="route checking">' +
+      icon(RefreshCw) +
+      " Checking the recipient on Stellar…</div>"
+    );
+  if (!d.reason)
+    return "<small>We’ll check how this address can receive USDC.</small>";
+  const [title, description] = routeMessage(d.reason);
+  const sign =
+    d.route === "park" ? Clock3 : d.route === "direct" ? Check : AlertTriangle;
+  return (
+    '<div class="route ' +
+    (d.route === "park"
+      ? "parked"
+      : d.route === "direct"
+        ? "direct"
+        : "blocked") +
+    '">' +
+    icon(sign, 21) +
+    "<div><strong>" +
+    title +
+    "</strong><small>" +
+    esc(description) +
+    "</small>" +
+    (d.reason === "horizon-unavailable"
+      ? button("retry-route", "Check again", "plain")
+      : "") +
+    "</div></div>"
+  );
+}
+
+export function outbox() {
+  if (st.outboxError)
+    return '<p role="alert">We couldn’t refresh the outbox. Please try again.</p>';
+  if (!st.outbox?.length)
+    return (
+      '<div class="empty"><div class="postmark">' +
+      icon(MailOpen, 31) +
+      "</div><h3>No parked payments</h3><p>Payments waiting for pickup appear here. Once a claim window closes, you can take the money back.</p></div>"
+    );
+  return st.outbox
+    .map((p, i) => {
+      const ready = p.status === "reclaimable";
+      return (
+        '<article class="outgoing" data-id="'+esc(p.id)+'"><div class="row"><strong>' +
+        exact(p.amount) +
+        ' USDC</strong><span class="tag ' +
+        (ready ? "ready" : "") +
+        '">' +
+        (ready ? "Expired" : "Waiting") +
+        "</span></div>" +
+        "<details><summary>To " +
+        short(p.to) +
+        " " +
+        icon(ChevronRight, 16) +
+        "</summary><code>" +
+        esc(p.to) +
+        "</code><small>Balance ID</small><code>" +
+        esc(p.id) +
+        "</code></details>" +
+        (p.claimUntil
+          ? '<small class="time">' +
+            icon(Clock3, 15) +
+            (ready ? "Expired " : "Claim by ") +
+            esc(dateTime(p.claimUntil)) +
+            "</small>"
+          : "") +
+        (ready
+          ? button("take-" + esc(p.id), "Take back " + icon(ArrowLeft), "outline")
+          : "") +
+        "</article>"
+      );
+    })
+    .join("");
+}
+
+export function senderPage() {
+  const d = st.draft;
+  const options = [
+    [30, "30 seconds · test expiry"],
+    [3600, "1 hour"],
+    [86400, "1 day"],
+    [604800, "7 days"],
+    [2592000, "30 days"],
+  ].filter(
+    ([t]) => t >= st.config.minExpirySeconds && t <= st.config.maxExpirySeconds,
+  );
+  return `<main class="wrap workspace sending">
+ <div class="workhead"><div><div class="kicker">${esc(name[st.wallet.kind])}</div><h2>Send USDC</h2></div>${button("inbox", icon(Inbox) + " Inbox", "outline")}</div>
+ <div class="columns"><section>
+ <form id="payment" class="panel compose">
+ <div class="row from"><span>From ${short(st.wallet.address)}</span><strong>${exact(st.inbox?.state.usdc || 0)} USDC</strong></div>
+ ${temp() ? '<aside class="try-address">' + icon(FlaskConical, 21) + '<div><strong>Need a fresh address?</strong><small>Open a second wallet, copy its address and paste it below. Keep both tabs open.</small><a href="/?recipient=demo" target="_blank" rel="noopener noreferrer">Open recipient wallet ' + icon(ArrowUpRight, 16) + "</a></div></aside>" : ""}
+ <label>Recipient’s Stellar address<textarea rows="2" name="to" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="off" placeholder="G…" required>${esc(d.to)}</textarea></label>
+ <div id="routing" aria-live="polite">${routePreview()}</div>
+ <div class="send-value"><label>Amount<input name="amount" value="${esc(d.amount)}" placeholder="0.00" inputmode="decimal" autocomplete="off" required aria-describedby="amount-issue"></label><span>USDC</span></div>
+ <small id="amount-issue" role="alert"></small>
+ <div id="window" ${d.route === "park" ? "" : "hidden"}><label>Claim window<select name="window">${options.map(([n, t]) => '<option value="' + n + '" ' + (d.seconds === n ? "selected" : "") + ">" + t + "</option>").join("")}</select></label>
+ <small>Minimum ${exact(st.config.minClaimUsdc)} USDC. If unclaimed, take it back from your outbox after expiry.</small></div>
+ <button class="primary" id="review-payment" disabled>Review payment ${icon(ArrowRight)}</button>
+ <small class="secure">${icon(ShieldCheck, 16)} Kaabo pays the network fee</small></form>
+ </section>
+ <section class="panel outbox"><div class="panelhead"><h3>Outbox</h3>${button("reload-outbox", icon(RefreshCw, 16) + " Refresh", "plain")}</div><div id="outgoing" aria-live="polite">${outbox()}</div></section>
+ </div></main>`;
+}
+
+function outgoingReview() {
+  const s = st.plan.summary;
+  const back = s.kind === "reclaim",
+    park = s.route === "park";
+  const title = back
+    ? "Take back USDC?"
+    : park
+      ? "Park this payment?"
+      : "Send directly?";
+  return `<main class="wrap narrow">
+ ${button("edit", icon(ArrowLeft) + " Back to send", "plain")}
+ <h2>${title}</h2><section class="panel review">
+ <div class="panelhead"><span>${esc(name[st.wallet.kind])}</span><code>${short(st.wallet.address)}</code></div>
+ <div class="send-total">${back ? "+" : "−"}${exact(s.amount)} USDC</div>
+ <small>${back ? "Originally set aside for" : "Recipient"}</small><code>${esc(s.to)}</code>
+ ${back ? "<p>The claim window closed. This payment will return to your wallet.</p><small>Balance ID</small><code>" + esc(s.balanceId) + "</code>" : routePreview()}
+ ${park ? "<p>Recipient can claim before <strong>" + esc(dateTime(s.expiresAt)) + "</strong>. After that, only you can take it back. Kaabo covers the 1 XLM reserve until then.</p>" : ""}
+ <div class="notice">${icon(ShieldCheck, 22)}<span><strong>Kaabo pays the network fee.</strong> Your wallet may show a maximum of ${amount(st.plan.fee)} XLM.</span></div>
+ <details><summary>Transaction details ${icon(ChevronRight)}</summary><ol>${s.operations.map((o) => "<li>" + esc(o) + "</li>").join("")}</ol><small>Sender</small><code>${esc(st.wallet.address)}</code><small>Sponsor</small><code>${esc(st.config.sponsor)}</code><small>Transaction hash</small><code>${st.plan.hash}</code></details>
+ ${button("sign", icon(LockKeyhole) + (temp() ? "Sign with test wallet" : "Sign with " + name[st.wallet.kind]))}
+ <small class="secure" id="expiry"></small></section></main>`;
+}
+
+function outgoingReceipt() {
+  const { summary: s, hash, unknown } = st.receipt;
+  const back = s.kind === "reclaim",
+    park = s.route === "park";
+  const title = unknown
+    ? "Confirmation pending"
+    : back
+      ? "Payment returned"
+      : park
+        ? "Ready to claim"
+        : "Payment delivered";
+  return `<main class="wrap narrow"><section class="panel done">
+ <div class="seal">${icon(unknown || park ? Clock3 : Check, 38)}</div>
+ <div class="kicker">${esc(st.net.name)} · ${short(st.wallet.address)}</div><h2>${title}</h2>
+ <div class="send-total">${exact(s.amount)} USDC</div>
+ <p>${unknown ? "Check this transaction before doing anything else. It might already have settled." : back ? "The expired payment is back in your wallet." : park ? "Tell the recipient to refresh their Kaabo inbox and claim before " + esc(dateTime(s.expiresAt)) + ". No claim link is needed." : "Sent directly to the recipient. No claim is needed."}</p>
+ <small>${back ? "Original recipient" : "Recipient"}</small><code>${esc(s.to)}</code>
+ <div class="receipt">${txLink(hash, "Inspect on Stellar")}</div>
+ ${unknown ? button("check", "Check confirmation " + icon(RefreshCw)) : ""}
+ ${button("outbox", park ? "View outbox" : "Back to send", unknown ? "outline" : "primary")}
+ ${button("inbox", "Back to inbox", "plain")}
+ </section></main>`;
 }
