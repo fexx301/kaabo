@@ -108,6 +108,23 @@ test("an unclaimed payment expires and the sender takes it back, with the reserv
   assert.equal(await sponsoring(), before);
 });
 
+test("drain guard: a wallet still sponsored by Kaabo can't send through it until it becomes independent", async () => {
+  const kept = Keypair.random();
+  await signAndSubmit(S, await api("send", { address: S.publicKey(), to: kept.publicKey(), amount: "1" }));
+  await signAndSubmit(kept, await api("activate", { address: kept.publicKey(), independent: false }));
+  await assert.rejects(api("send", { address: kept.publicKey(), to: Keypair.random().publicKey(), amount: "1" }), /sender-sponsored/);
+  await signAndSubmit(kept, await api("activate", { address: kept.publicKey(), independent: true }));
+  const built = await api("send", { address: kept.publicKey(), to: S.publicKey(), amount: "0.5" });
+  assert.equal(built.summary.route, "direct");
+});
+
+test("mainnet refuses to leave a wallet sponsored (reads public mainnet Horizon only)", async () => {
+  const { createKaabo: make } = await import("../src/server.js");
+  const main = await make({ network: "mainnet", sponsor: Keypair.random() });
+  await assert.rejects(main.routes.activate({ address: Keypair.random().publicKey(), balanceIds: [], independent: false }), /independence-required/);
+  assert.equal((await main.routes.config()).requireIndependence, true);
+});
+
 test("refusals before anything is signed", async () => {
   const me = S.publicKey(), fresh = Keypair.random().publicKey();
   await assert.rejects(api("send", { address: me, to: me, amount: "1" }), /same-address/);

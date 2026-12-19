@@ -4,7 +4,8 @@ import { Account, Keypair } from "@stellar/stellar-sdk";
 import { NETWORKS } from "../src/config.js";
 import { canClaim, claimDeadline } from "../src/predicate.js";
 import { classify } from "../src/inbox.js";
-import { buildActivate, buildPark, independenceXlm, recipientState } from "../src/build.js";
+import { buildActivate, buildPark, independencePlan, independenceXlm, recipientState, spareXlm } from "../src/build.js";
+import { swapCap } from "../src/quote.js";
 import { checkRecipientSignature } from "../src/verify.js";
 
 const net = NETWORKS.testnet;
@@ -60,7 +61,7 @@ test("independence needs exactly the reserves we hand over, plus the fee buffer"
 
 test("recipientState reads sponsorship from Horizon account JSON", () => {
   const acct = { sponsor: sponsor.publicKey(), balances: [{ asset_code: "USDC", asset_issuer: net.usdcIssuer, balance: "1.0000000", sponsor: sponsor.publicKey() }, { asset_type: "native", balance: "0" }] };
-  assert.deepEqual(recipientState(acct, sponsor.publicKey(), net), { exists: true, accountSponsoredByUs: true, hasTrustline: true, trustlineSponsoredByUs: true, usdc: 1 });
+  assert.deepEqual(recipientState(acct, sponsor.publicKey(), net), { exists: true, accountSponsoredByUs: true, hasTrustline: true, trustlineSponsoredByUs: true, usdc: 1, spareXlm: 0 });
   assert.deepEqual(recipientState(null, sponsor.publicKey(), net), { exists: false });
 });
 
@@ -130,4 +131,39 @@ test("verify: countersign only the exact transaction, signed by the recipient", 
 
   tx.sign(R);
   assert.equal(checkRecipientSignature(args(tx)).hash().toString("hex"), expectedHash);
+});
+
+test("spare XLM: counts reserves, sponsorships and offers before calling XLM spendable", () => {
+  const acct = (balance, extra = {}) => ({ balances: [{ asset_type: "native", balance, selling_liabilities: "0.2" }], subentry_count: 1, num_sponsoring: 0, num_sponsored: 0, ...extra });
+  assert.equal(spareXlm(acct("5")), 3.3); // 5 - 0.2 offers - (2 + 1) × 0.5
+  assert.equal(spareXlm(acct("1")), 0);
+  assert.equal(spareXlm(acct("5", { num_sponsored: 3 })), 4.8);
+});
+
+test("a funded wallet adds its own trustline: nothing sponsored, nothing swapped", () => {
+  const state = { exists: true, accountSponsoredByUs: false, hasTrustline: false, spareXlm: 4 };
+  assert.deepEqual(independencePlan(state), { take: 0, buy: 0 });
+  const tx = buildActivate({ net, sponsorAccount: sponsorAccount(), recipient: R.publicKey(), state, balanceIds: ["00000000" + "1".repeat(64)], independent: true });
+  assert.deepEqual(ops(tx), ["changeTrust@R", "claimClaimableBalance@R"]);
+});
+
+test("spare XLM shrinks the swap; a sponsored wallet with enough XLM hands back reserves without swapping", () => {
+  assert.deepEqual(independencePlan({ exists: true, accountSponsoredByUs: false, hasTrustline: false, spareXlm: 0.3 }), { take: 0.5, buy: 0.3 });
+  const rich = { exists: true, accountSponsoredByUs: true, hasTrustline: true, trustlineSponsoredByUs: true, spareXlm: 2 };
+  assert.deepEqual(independencePlan(rich), { take: 1.5, buy: 0 });
+  const tx = buildActivate({ net, sponsorAccount: sponsorAccount(), recipient: R.publicKey(), state: rich, balanceIds: [], independent: true });
+  assert.deepEqual(ops(tx), ["revokeAccountSponsorship", "revokeTrustlineSponsorship"]);
+});
+
+test("the same balance can't be listed twice", () => {
+  const id = "00000000" + "2".repeat(64);
+  assert.throws(() => buildActivate({ net, sponsorAccount: sponsorAccount(), recipient: R.publicKey(), state: { exists: false }, balanceIds: [id, id], independent: false }), /duplicate-balance/);
+});
+
+test("the swap cap scales with the XLM bought, so a smaller purchase allows less slippage", () => {
+  const main = NETWORKS.mainnet;
+  assert.equal(swapCap(main, 1.6), 0.32);
+  assert.equal(swapCap(main, 0.6), 0.12);
+  assert.equal(main.requireIndependence, true);
+  assert.equal(net.requireIndependence, false);
 });

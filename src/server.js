@@ -7,14 +7,14 @@ import { Account, Asset, Claimant, Keypair, Operation as Op, StrKey, Transaction
 import { NETWORKS, BASE_RESERVE, MAX_CLAIMS_PER_TX, MAX_EXPIRY_SECONDS } from "./config.js";
 import { buildSend, buildSenderReclaim, classifyOutbox, recipientRoute, senderUsdc } from "./send.js";
 import { fetchInbox } from "./inbox.js";
-import { buildActivate, buildPark, buildReclaim, independenceXlm, recipientState, usdc } from "./build.js";
+import { buildActivate, buildPark, buildReclaim, independencePlan, independenceXlm, recipientState, selfFundsTrustline, spareXlm, usdc } from "./build.js";
 import { quoteIndependence } from "./quote.js";
 import { checkRecipientSignature } from "./verify.js";
 
 const PENDING_TTL = 280; // seconds; the built transaction itself expires after 300
 
 async function horizonGet(net, path) {
-  const res = await fetch(net.horizon + path, { signal: AbortSignal.timeout(10_000) });
+  const res = await fetch(net.horizon + path, { signal: AbortSignal.timeout(10_000) }).catch(() => { throw Error("horizon-unavailable"); });
   if (res.status === 404) return null;
   if (!res.ok) throw Error("horizon-unavailable");
   return res.json();
@@ -24,7 +24,7 @@ async function horizonSubmit(net, tx) {
   const res = await fetch(net.horizon + "/transactions", {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ tx: tx.toXDR() }), signal: AbortSignal.timeout(30_000),
-  });
+  }).catch(() => { throw Error("horizon-unavailable"); });
   const body = await res.json();
   if (res.ok) return body.hash;
   const codes = body?.extras?.result_codes ?? {};
@@ -45,12 +45,6 @@ const loadAccount = async (net, id) => {
   return a && new Account(a.account_id, a.sequence);
 };
 
-// XLM the sponsor can still lock as reserves.
-function spareXlm(acct) {
-  const native = Number(acct.balances.find((b) => b.asset_type === "native").balance);
-  const entries = 2 + acct.subentry_count + acct.num_sponsoring - acct.num_sponsored;
-  return native - entries * BASE_RESERVE;
-}
 
 async function friendbot(net, kp) {
   await fetch(`${net.friendbot}?addr=${kp.publicKey()}`, { signal: AbortSignal.timeout(30_000) });
@@ -74,11 +68,16 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
   const demoSender = net.friendbot ? Keypair.random() : null;
   if (net.friendbot) await Promise.all([friendbot(net, sponsor), friendbot(net, demoSender)]);
   const pending = new Map(); // address -> { hash, until }
+  const remember = (address, hash) => {
+    const t = Date.now() / 1000;
+    for (const [k, v] of pending) if (v.until < t) pending.delete(k); // drop abandoned reviews
+    pending.set(address, { hash, until: t + PENDING_TTL });
+  };
 
   const routes = {
     async config() {
       return { network: net.name, passphrase: net.passphrase, sponsor: sponsor.publicKey(), usdcIssuer: net.usdcIssuer,
-        minClaimUsdc: net.minClaimUsdc, swapCapUsdc: net.swapCapUsdc, minExpirySeconds: net.minExpirySeconds,
+        minClaimUsdc: net.minClaimUsdc, maxUsdcPerXlm: net.maxUsdcPerXlm, requireIndependence: net.requireIndependence, minExpirySeconds: net.minExpirySeconds,
         maxExpirySeconds: MAX_EXPIRY_SECONDS, demo: !!demoSender };
     },
 
@@ -100,25 +99,27 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
         if (b.refusal) throw Error(b.refusal);
       }
       const claimUsdc = claimable.filter((b) => ids.includes(b.id)).reduce((s, b) => s + Number(b.amount), 0);
-      const needXlm = independent ? independenceXlm(state) : 0;
+      const { take, buy } = independent ? independencePlan(state) : { take: 0, buy: 0 };
+      // Option (a): where required, nobody leaves with reserves still lent by the sponsor.
+      if (net.requireIndependence && !independent && independencePlan(state).take) throw Error("independence-required");
       let swap = null;
-      if (needXlm) {
-        swap = { xlm: needXlm, ...(await quoteIndependence(net, needXlm)) };
+      if (buy) {
+        swap = { xlm: buy, ...(await quoteIndependence(net, buy)) };
         if (swap.swapMax > claimUsdc + (state.usdc ?? 0)) throw Error("not-enough-usdc-for-independence");
       }
       const sponsorJson = await horizonGet(net, "/accounts/" + sponsor.publicKey());
-      const lockXlm = (state.exists ? 0 : 2 * BASE_RESERVE) + (state.hasTrustline ? 0 : BASE_RESERVE);
+      const lockXlm = (state.exists ? 0 : 2 * BASE_RESERVE) + (state.hasTrustline || selfFundsTrustline(state) ? 0 : BASE_RESERVE);
       if (!sponsorJson || spareXlm(sponsorJson) < lockXlm + 0.01) throw Error("sponsor-unfunded");
       const tx = buildActivate({
         net, sponsorAccount: new Account(sponsorJson.account_id, sponsorJson.sequence), recipient: address,
         state, balanceIds: ids, independent, swapMax: swap?.swapMax,
       });
       const hash = tx.hash().toString("hex");
-      pending.set(address, { hash, until: Date.now() / 1000 + PENDING_TTL });
+      remember(address, hash);
       return {
         xdr: tx.toXDR(), networkPassphrase: net.passphrase, hash,
         summary: { claims: ids.length, claimUsdc: +claimUsdc.toFixed(7), createsAccount: !state.exists, addsTrustline: !state.hasTrustline,
-          independent: !!needXlm, swap, feePaidBy: sponsor.publicKey(), operations: tx.operations.map((o) => o.type) },
+          independent: take > 0, swap, feePaidBy: sponsor.publicKey(), operations: tx.operations.map((o) => o.type) },
       };
     },
 
@@ -136,6 +137,11 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       const [senderJson, recipientJson, sponsorJson] = await Promise.all(
         [address, to, sponsor.publicKey()].map((id) => horizonGet(net, "/accounts/" + id)));
       if (!senderJson) throw Error("sender-not-found");
+      // Only independent wallets send through Kaabo. Otherwise one USDC could hop between fresh sponsored
+      // wallets, each hop leaving sponsor XLM locked.
+      if (senderJson.sponsor === sponsor.publicKey() || senderJson.balances.some((b) => b.sponsor === sponsor.publicKey()))
+        throw Error("sender-sponsored");
+      if (!sponsorJson) throw Error("sponsor-unfunded");
       const { route, reason, room } = recipientRoute(recipientJson, net);
       if (route === "refuse") throw Error(reason);
       if (senderUsdc(senderJson, net) < value) throw Error("sender-insufficient-usdc");
@@ -151,7 +157,7 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       const tx = buildSend({ net, sponsorAccount: new Account(sponsorJson.account_id, sponsorJson.sequence),
         sender: address, recipient: to, amount: value, route, expiresAt });
       const hash = tx.hash().toString("hex");
-      pending.set(address, { hash, until: Date.now() / 1000 + PENDING_TTL });
+      remember(address, hash);
       return {
         xdr: tx.toXDR(), networkPassphrase: net.passphrase, hash,
         summary: { route, reason, to, amount: value.toFixed(7), expiresAt, feePaidBy: sponsor.publicKey(),
@@ -170,9 +176,10 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       if (!p) throw Error("balance-unavailable");
       if (p.status !== "reclaimable") throw Error("not-claimable-now");
       const sponsorJson = await horizonGet(net, "/accounts/" + sponsor.publicKey());
+      if (!sponsorJson) throw Error("sponsor-unfunded");
       const tx = buildSenderReclaim({ net, sponsorAccount: new Account(sponsorJson.account_id, sponsorJson.sequence), sender: address, balanceId });
       const hash = tx.hash().toString("hex");
-      pending.set(address, { hash, until: Date.now() / 1000 + PENDING_TTL });
+      remember(address, hash);
       return { xdr: tx.toXDR(), networkPassphrase: net.passphrase, hash, summary: { amount: p.amount, to: p.to, operations: ["claimClaimableBalance"] } };
     },
 
@@ -227,24 +234,28 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
   return { net, sponsor, demoSender, routes };
 }
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
+  ".jpg": "image/jpeg", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".json": "application/json" };
 
 export function serve(kaabo, { port = 3190, host = "127.0.0.1", publicDir = fileURLToPath(new URL("../public/", import.meta.url)) } = {}) {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
-    if (req.method === "GET" && !url.pathname.startsWith("/api/")) {
+    if ((req.method === "GET" || req.method === "HEAD") && !url.pathname.startsWith("/api/")) {
       const file = normalize(join(publicDir, url.pathname === "/" || /^\/pay\/[^/]+$/.test(url.pathname) ? "index.html" : url.pathname));
       if (!file.startsWith(publicDir) || !existsSync(file) || !statSync(file).isFile()) return res.writeHead(404).end("not found");
-      return res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+      return res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "x-content-type-options": "nosniff" }).end(req.method === "HEAD" ? undefined : readFileSync(file));
     }
     const name = url.pathname.slice(5);
-    const send = (code, body) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(body));
+    const send = (code, body) => res.writeHead(code, { "content-type": "application/json", "x-content-type-options": "nosniff" }).end(JSON.stringify(body));
+    if (req.method !== "POST") return send(405, { error: "post-only" });
     try {
       const fn = kaabo.routes[name];
       if (!fn) return send(404, { error: "unknown-route" });
       let raw = "";
       for await (const chunk of req) { raw += chunk; if (raw.length > 20_000) throw Error("too-large"); }
-      const input = raw ? JSON.parse(raw) : {};
+      let input;
+      try { input = raw ? JSON.parse(raw) : {}; } catch { throw Error("bad-request"); }
+      if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("bad-request");
       if ("address" in input && !StrKey.isValidEd25519PublicKey(input.address)) throw Error("bad-address");
       if ("to" in input && !StrKey.isValidEd25519PublicKey(input.to)) throw Error("bad-address");
       if (name !== "config" && !("address" in input) && name !== "demo/reclaim") throw Error("bad-address");

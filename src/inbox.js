@@ -28,7 +28,7 @@ export function classify(records, address, net, now) {
 export async function fetchInbox(net, address, now = Date.now() / 1000) {
   const res = await fetch(`${net.horizon}/claimable_balances?claimant=${address}&limit=200&order=desc`, {
     signal: AbortSignal.timeout(10_000),
-  });
+  }).catch(() => { throw Error("horizon-unavailable"); });
   if (!res.ok) throw Error("horizon-unavailable");
   const records = (await res.json())._embedded.records;
   return classify(records, address, net, now);

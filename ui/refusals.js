@@ -33,6 +33,13 @@ export const messages = {
   "stale-transaction":
     "This review has expired. Get a fresh review before signing.",
   "bad-address": "Enter a Stellar account address beginning with G.",
+  "independence-required":
+    "On mainnet your wallet becomes fully yours when you claim. Choose \"Fund my own reserves\".",
+  "sender-sponsored":
+    "Finish setting up your wallet before sending: claim with \"Fund my own reserves\" so it holds its own XLM.",
+  "duplicate-balance": "The same payment was selected twice. Refresh your inbox.",
+  "bad-request": "Kaabo could not read that request. Refresh and try again.",
+  "post-only": "Kaabo could not read that request. Refresh and try again.",
   "same-address": "You can't send to your own address.",
   "bad-amount": "Enter an amount above zero with at most 7 decimal places.",
   "bad-expiry": "Choose how long the recipient has to claim, between the minimum shown and 30 days.",

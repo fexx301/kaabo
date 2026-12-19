@@ -6,7 +6,8 @@ import {
   StrKey,
   Account,
 } from "@stellar/stellar-sdk/base";
-import { buildActivate, independenceXlm } from "../src/build.js";
+import { buildActivate, independencePlan } from "../src/build.js";
+import { swapCap } from "../src/quote.js";
 import { NETWORKS } from "../src/config.js";
 
 export function checkNetwork(config) {
@@ -109,7 +110,9 @@ export function inspect(config, address, inbox, ids, independent, plan) {
       (b) => b.id === id && !b.refusal && b.asset === "USDC:" + net.usdcIssuer,
     ),
   );
-  const need = independent ? independenceXlm(inbox.state) : 0;
+  const { take, buy: need } = independent
+    ? independencePlan(inbox.state)
+    : { take: 0, buy: 0 };
   const mismatch = () => {
     throw Error("transaction-changed");
   };
@@ -132,7 +135,7 @@ export function inspect(config, address, inbox, ids, independent, plan) {
   if (
     s.createsAccount !== !inbox.state.exists ||
     s.addsTrustline !== !inbox.state.hasTrustline ||
-    s.independent !== !!need ||
+    s.independent !== take > 0 ||
     !!s.swap !== !!need
   )
     mismatch();
@@ -142,7 +145,7 @@ export function inspect(config, address, inbox, ids, independent, plan) {
       !(
         s.swap.cost > 0 &&
         s.swap.cost <= s.swap.swapMax &&
-        s.swap.swapMax <= net.swapCapUsdc
+        s.swap.swapMax <= swapCap(net, need)
       ))
   )
     mismatch();

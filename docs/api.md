@@ -10,7 +10,9 @@ connect wallet → inbox → (show balances + refusals) → activate → wallet 
 
 ### `config` → network facts
 
-`{}` → `{ network, passphrase, sponsor, usdcIssuer, minClaimUsdc, swapCapUsdc, demo }`
+`{}` → `{ network, passphrase, sponsor, usdcIssuer, minClaimUsdc, maxUsdcPerXlm, requireIndependence, minExpirySeconds, maxExpirySeconds, demo }`
+
+`requireIndependence: true` (mainnet) means `activate` refuses `independent: false` whenever the sponsor would keep reserves lent, so the UI shouldn't offer "Stay sponsored". The swap cap is `xlm × maxUsdcPerXlm`.
 
 `demo: true` means the testnet demo routes exist.
 
@@ -31,7 +33,7 @@ Returns `{ xdr, networkPassphrase, hash, summary }`, where `summary` is:
 
 `{ claims, claimUsdc, createsAccount, addsTrustline, independent, swap: { xlm, cost, swapMax } | null, feePaidBy, operations: [...] }`
 
-Show the summary before the wallet prompt. With `independent: true`, `swap.cost` USDC (never more than `swap.swapMax`) becomes `swap.xlm` XLM, which is the wallet's own reserve plus 0.1 XLM for fees. The sponsor gets its reserves back. With `independent: false` the wallet stays sponsored and holds 0 XLM.
+Show the summary before the wallet prompt. With `independent: true`, `swap.cost` USDC (never more than `swap.swapMax`) becomes `swap.xlm` XLM, which is the wallet's own reserve plus 0.1 XLM for fees. The sponsor gets its reserves back. XLM the wallet already has to spare is counted first, so the swap shrinks or disappears (`swap: null`); a funded wallet that only lacks the trustline adds it itself, with nothing sponsored. With `independent: false` (Testnet only) the wallet stays sponsored, holds 0 XLM, and can't send through Kaabo until it becomes independent.
 
 The built transaction is valid for about 5 minutes. After that, `submit` says `stale-transaction`; call `activate` again.
 
@@ -115,6 +117,10 @@ This works only for an outbox entry with `status: "reclaimable"`. Sign it, then 
 | `missing-recipient-signature` / `transaction-changed` / `unreadable-transaction` | The signed transaction isn't the one Kaabo built; nothing was sent |
 | `stale-transaction` | Too long between building and signing; start again |
 | `bad-address` | Not a Stellar G… address |
+| `independence-required` | Mainnet only: the claim must also make the wallet independent (`independent: true`) |
+| `sender-sponsored` | The sender's wallet still has reserves lent by Kaabo; it must become independent before sending |
+| `duplicate-balance` | The same balance id was listed twice |
+| `bad-request` / `post-only` | The body isn't a JSON object, or the method isn't POST |
 | `same-address` | The sender and recipient are the same |
 | `bad-amount` | Not a positive amount with at most 7 decimal places |
 | `bad-expiry` | The claim window is outside the allowed range |
