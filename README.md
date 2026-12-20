@@ -34,6 +34,16 @@ Built for **Stellar Hacks: Full Orbit** (December 2026). MIT licence.
 
 Afterwards Kaabo's sponsor sponsors nothing; it paid 1,300 stroops (0.00013 XLM) in fees for the whole run. An earlier two-signature experiment from 19 December is in [`probe/`](probe/README.md).
 
+**What a brand-new wallet needs before its first USDC can land:**
+
+| | MetaMask alone | With Kaabo |
+|---|---|---|
+| XLM the recipient must get from somewhere else first | at least 1.5 XLM plus fees: 1 to create the account, 0.5 for the USDC trustline | none; the claim swaps part of the payment for 1.6 XLM |
+| Someone has to act before the recipient can | yes: another wallet or an exchange sends that XLM | no |
+| Recipient signatures | one for the trustline ("Activate"), once the XLM has arrived | one, for the whole claim |
+| The sender's payment meanwhile | blocked by MetaMask (first row above) | parked, and the sender can take it back after expiry |
+| Kaabo XLM still locked afterwards | n/a | none (run above) |
+
 ## How to run
 
 **5 minutes, on Testnet.** You need Node 22.12 or later. You don't need a wallet, keys or an account.
