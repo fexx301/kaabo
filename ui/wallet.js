@@ -72,7 +72,8 @@ export async function extension(source, kind, net) {
         }
       }
     },
-    disconnect: () => adapter.disconnect?.({ revokeSession: false }),
+    // Revoke the site permission, so the next connect asks which account to use.
+    disconnect: () => adapter.disconnect?.({ revokeSession: true }),
   };
 }
 
