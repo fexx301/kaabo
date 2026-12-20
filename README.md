@@ -22,9 +22,10 @@ Built for **Stellar Hacks: Full Orbit** (December 2026). MIT licence.
 | Kaabo sees the address can't receive and parks 1 USDC for it. The sender signs; Kaabo's sponsor pays the fee and the 1 XLM reserve. The recipient can claim for 7 days, then only the sender can take it back. | [e93caad7](https://stellar.expert/explorer/public/tx/e93caad7c7be275982acbc2e38ced22273460b825778bfcc7e01747ed9925ace) |
 | The recipient signs **once** in MetaMask: 8 operations create the account, add the USDC trustline, claim, swap 0.19 USDC for 1.6 XLM and revoke both sponsorships. It ends with 0.81 USDC, 1.6 XLM and nothing sponsored. | [1a826a90](https://stellar.expert/explorer/public/tx/1a826a9062c61b35483e63961c3c46a6a5d0fd02c35a3cea290dd9e2e4f5f1ed) |
 | The sender pays the same address again. Kaabo now sends 0.25 USDC directly: one payment, no claim. | [aa6b10d3](https://stellar.expert/explorer/public/tx/aa6b10d375a9df339b0cd557b8fd01fdf464462e79a604c4353ee0d5407e1df3) |
+| A second direct payment, 0.50 USDC, to the same address. | [078600ed](https://stellar.expert/explorer/public/tx/078600edbda9557f4eb9ef133841d6a571173ecfefe6dd14f21c2ea4f0545d64) |
 | The new wallet sends 0.05 XLM from MetaMask with Kaabo closed, paying its own fee. | [759c3662](https://stellar.expert/explorer/public/tx/759c366295420e7f8c26452e0d7772f2bafedf21062c01d00780876d8fb7f066) |
 
-Afterwards Kaabo's sponsor sponsors nothing; it paid 1,200 stroops (0.00012 XLM) in fees for the whole run. An earlier two-signature experiment from 19 December is in [`probe/`](probe/README.md).
+Afterwards Kaabo's sponsor sponsors nothing; it paid 1,300 stroops (0.00013 XLM) in fees for the whole run. An earlier two-signature experiment from 19 December is in [`probe/`](probe/README.md).
 
 ## How to run
 
