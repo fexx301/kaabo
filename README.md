@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/mark-dark.svg">
+    <img src="public/mark.svg" width="112" alt="Kaabo logo">
+  </picture>
+</p>
+
 # Kaabo
 
 *Kaabo* is Yoruba for "welcome". **Anyone can pay you. You sign once.**
