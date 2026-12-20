@@ -224,30 +224,30 @@ export function modalBody() {
   if (st.dialog === "proof")
     return head(
       "Mainnet receipts",
-      "<p>Four public Stellar records from the original MetaMask trial. Activation and independence ran separately in that trial.</p>" +
+      "<p>Four public Stellar records from 20 December 2026, all signed in MetaMask. A brand-new MetaMask account with no XLM was paid, claimed with one signature, was paid again directly, then sent on its own.</p>" +
         [
           [
-            "USDC set aside",
-            "1341f534697bc7e4ad81ca0ea2c983720de6b347809a69168c15e4675e33ee4d",
+            "1 USDC parked for a new address",
+            "e93caad7c7be275982acbc2e38ced22273460b825778bfcc7e01747ed9925ace",
           ],
           [
-            "Wallet activated · 1 USDC claimed",
-            "1001b4e4f73879232682971cfb955cedb89208471bbd265ed9fb275d2f707522",
+            "One signature · account, USDC, claim, own 1.6 XLM",
+            "1a826a9062c61b35483e63961c3c46a6a5d0fd02c35a3cea290dd9e2e4f5f1ed",
           ],
           [
-            "Reserves funded · 1.6 XLM",
-            "1a582140ba5cf7d4c05407e05888c667a2a550e27654054dae97b789405d9a6a",
+            "Next payment sent directly · 0.25 USDC",
+            "aa6b10d375a9df339b0cd557b8fd01fdf464462e79a604c4353ee0d5407e1df3",
           ],
           [
             "First payment without Kaabo",
-            "ce17d086cac0bd68682b7bd0786103fa2aef8aab60bd48a3b421096a14423f7e",
+            "759c366295420e7f8c26452e0d7772f2bafedf21062c01d00780876d8fb7f066",
           ],
         ]
           .map(
             ([title, hash]) =>
-              '<a class="choice" target="_blank" rel="noopener" href="https://horizon.stellar.org/transactions/' +
+              '<a class="choice" target="_blank" rel="noopener" href="https://stellar.expert/explorer/public/tx/' +
               hash +
-              '/operations">' +
+              '">' +
               title +
               icon(ExternalLink) +
               "</a>",
