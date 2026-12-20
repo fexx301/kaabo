@@ -158,7 +158,7 @@ The browser rebuilds every transaction itself (claim, send, take back) and check
 ## Known limits
 
 - MetaMask signs Stellar transactions on mainnet only. It refuses Testnet ([connect-stellar#19](https://github.com/MetaMask/connect-stellar/issues/19)), so on Testnet use the temporary wallet or Varial.
-- Varial has not been checked live.
+- Varial signed the full 8-operation claim on Testnet on 20 December 2026 ([0b5e2483](https://stellar.expert/explorer/testnet/tx/0b5e2483b4cd1a11bffe9b6d6dee9ca5659e3cabd7747fd1ec49ad1eea3c4f6b)), and Kaabo refused to connect while Varial was on the other network. Varial's prompt headlines the transaction as "USDC · Add Trustline"; the other steps are under its Transaction details, so Kaabo's review screen is where the swap and the fee are explained.
 - MetaMask's prompt shows a maximum fee and doesn't say the sponsor pays it. Kaabo says so on the review screen.
 - **Stay sponsored** exists on Testnet only, to show both outcomes. On mainnet every claim makes the wallet independent, and only independent wallets can send through Kaabo. So the sponsor's XLM is locked only while a payment is parked, and the payment's expiry bounds how long. Kaabo also pays the network fee for every send; a public deployment would need rate limits for that.
 - Every transaction Kaabo builds uses the sponsor's sequence number, so two built at the same moment race and the second has to be rebuilt (`stale-transaction`). A hosted version would give each request its own channel account.
