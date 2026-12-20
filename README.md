@@ -14,16 +14,17 @@ Built for **Stellar Hacks: Full Orbit** (December 2026). MIT licence.
 
 ## Judge path
 
-**60 seconds: the mainnet proof.** These are real MetaMask transactions from 19 December 2026. The recipient `GA37…O46U` started with 0 XLM and no account:
+**60 seconds: the mainnet proof.** On 20 December 2026 these ran on Stellar mainnet through Kaabo, signed in MetaMask. The sender `GA37…O46U` already had USDC; the recipient `GBWX…2QPR` was a brand-new MetaMask account with 0 XLM and no Stellar account.
 
 | Step | Transaction |
 |---|---|
-| A sender parks 1 USDC as a claimable balance. MetaMask shows nothing. | [1341f534](https://horizon.stellar.org/transactions/1341f534697bc7e4ad81ca0ea2c983720de6b347809a69168c15e4675e33ee4d) |
-| One MetaMask signature creates a sponsored account, adds the trustline and claims. MetaMask then shows 1 USDC. | [1001b4e4](https://horizon.stellar.org/transactions/1001b4e4f73879232682971cfb955cedb89208471bbd265ed9fb275d2f707522/operations) |
-| One MetaMask signature swaps 0.195 USDC for 1.6 XLM and revokes both sponsorships. | [1a582140](https://horizon.stellar.org/transactions/1a582140ba5cf7d4c05407e05888c667a2a550e27654054dae97b789405d9a6a/operations) |
-| The wallet pays someone from MetaMask with Kaabo closed, using its own fee. | [ce17d086](https://horizon.stellar.org/transactions/ce17d086cac0bd68682b7bd0786103fa2aef8aab60bd48a3b421096a14423f7e) |
+| Without Kaabo, MetaMask's own send of 0.1 USDC to the new address is blocked: "This transaction is expected to fail. The recipient's account must hold 1 XLM before it can receive this asset." | none (Confirm is greyed out) |
+| Kaabo sees the address can't receive and parks 1 USDC for it. The sender signs; Kaabo's sponsor pays the fee and the 1 XLM reserve. The recipient can claim for 7 days, then only the sender can take it back. | [e93caad7](https://stellar.expert/explorer/public/tx/e93caad7c7be275982acbc2e38ced22273460b825778bfcc7e01747ed9925ace) |
+| The recipient signs **once** in MetaMask: 8 operations create the account, add the USDC trustline, claim, swap 0.19 USDC for 1.6 XLM and revoke both sponsorships. It ends with 0.81 USDC, 1.6 XLM and nothing sponsored. | [1a826a90](https://stellar.expert/explorer/public/tx/1a826a9062c61b35483e63961c3c46a6a5d0fd02c35a3cea290dd9e2e4f5f1ed) |
+| The sender pays the same address again. Kaabo now sends 0.25 USDC directly: one payment, no claim. | [aa6b10d3](https://stellar.expert/explorer/public/tx/aa6b10d375a9df339b0cd557b8fd01fdf464462e79a604c4353ee0d5407e1df3) |
+| The new wallet sends 0.05 XLM from MetaMask with Kaabo closed, paying its own fee. | [759c3662](https://stellar.expert/explorer/public/tx/759c366295420e7f8c26452e0d7772f2bafedf21062c01d00780876d8fb7f066) |
 
-These came from the first experiment in [`probe/`](probe/README.md), which used two signatures. The product now builds the claim and the independence step as one 8-operation transaction. It has been tested on Testnet: [example](https://horizon-testnet.stellar.org/transactions/e89743016c708e239527189ec8813eae949daaa6c6c2ceebe6724b50a1faf645/operations). The same single signature through MetaMask on mainnet has not been run yet.
+Afterwards Kaabo's sponsor sponsors nothing; it paid 1,200 stroops (0.00012 XLM) in fees for the whole run. An earlier two-signature experiment from 19 December is in [`probe/`](probe/README.md).
 
 ## How to run
 
@@ -139,11 +140,11 @@ The browser rebuilds every transaction itself (claim, send, take back) and check
 ## Known limits
 
 - MetaMask signs Stellar transactions on mainnet only. It refuses Testnet ([connect-stellar#19](https://github.com/MetaMask/connect-stellar/issues/19)), so on Testnet use the temporary wallet or Varial.
-- The full 8-operation transaction has been signed by MetaMask on mainnet only in its two-signature form (the table above). Varial has not been checked live.
+- Varial has not been checked live.
 - MetaMask's prompt shows a maximum fee and doesn't say the sponsor pays it. Kaabo says so on the review screen.
 - **Stay sponsored** exists on Testnet only, to show both outcomes. On mainnet every claim makes the wallet independent, and only independent wallets can send through Kaabo. So the sponsor's XLM is locked only while a payment is parked, and the payment's expiry bounds how long. Kaabo also pays the network fee for every send; a public deployment would need rate limits for that.
 - Every transaction Kaabo builds uses the sponsor's sequence number, so two built at the same moment race and the second has to be rebuilt (`stale-transaction`). A hosted version would give each request its own channel account.
-- The sender side (direct, parked, take back, request links) is tested on Testnet only, not yet on mainnet.
+- Parking and direct sends ran on mainnet (the table above). Taking a payment back and request links are tested on Testnet only.
 - It handles USDC only, at most 10 payments per transaction, and reads the latest 200 ledger entries per address.
 - Nobody outside the project has used Kaabo yet.
 
