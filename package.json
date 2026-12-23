@@ -10,7 +10,7 @@
     "start:mainnet": "KAABO_NETWORK=mainnet node src/server.js",
     "build": "node ui/bundle.mjs",
     "test": "node --test test/*.test.js",
-    "e2e": "node --test --test-concurrency=1 test/testnet.e2e.js test/send.e2e.js",
+    "e2e": "node --test --test-concurrency=1 test/testnet.e2e.js test/send.e2e.js test/channels.e2e.js",
     "test:ui": "npm run build && playwright test",
     "prestart": "npm run build",
     "prestart:mainnet": "npm run build",

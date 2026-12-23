@@ -10,9 +10,11 @@ connect wallet → inbox → (show balances + refusals) → activate → wallet 
 
 ### `config` → network facts
 
-`{}` → `{ network, passphrase, sponsor, usdcIssuer, minClaimUsdc, maxUsdcPerXlm, requireIndependence, minExpirySeconds, maxExpirySeconds, demo }`
+`{}` → `{ network, passphrase, sponsor, channels, usdcIssuer, minClaimUsdc, maxUsdcPerXlm, requireIndependence, minExpirySeconds, maxExpirySeconds, demo }`
 
 `requireIndependence: true` (mainnet) means `activate` refuses `independent: false` whenever the sponsor would keep reserves lent, so the UI shouldn't offer "Stay sponsored". The swap cap is `xlm × maxUsdcPerXlm`.
+
+`channels` lists Kaabo's helper accounts (empty on mainnet unless `KAABO_CHANNEL_SECRETS` is set). Each open review gets its own as the transaction's source, so people signing at the same time don't use up each other's sequence number. The sponsor still does all the sponsoring. When none is free, the sponsor is the source and an overlapping review can be refused as `stale-transaction`.
 
 `demo: true` means the testnet demo routes exist.
 
@@ -33,6 +35,8 @@ Returns `{ xdr, networkPassphrase, hash, summary }`, where `summary` is:
 
 `{ claims, claimUsdc, createsAccount, addsTrustline, independent, swap: { xlm, cost, swapMax } | null, feePaidBy, operations: [...] }`
 
+`feePaidBy` is the transaction's source: one of `config.channels`, or `config.sponsor`. The browser refuses any other source.
+
 Show the summary before the wallet prompt. With `independent: true`, `swap.cost` USDC (never more than `swap.swapMax`) becomes `swap.xlm` XLM, which is the wallet's own reserve plus 0.1 XLM for fees. The sponsor gets its reserves back. XLM the wallet already has to spare is counted first, so the swap shrinks or disappears (`swap: null`); a funded wallet that only lacks the trustline adds it itself, with nothing sponsored. With `independent: false` (Testnet only) the wallet stays sponsored, holds 0 XLM, and can't send through Kaabo until it becomes independent.
 
 The built transaction is valid for about 5 minutes. After that, `submit` says `stale-transaction`; call `activate` again.
@@ -41,7 +45,7 @@ The built transaction is valid for about 5 minutes. After that, `submit` says `s
 
 `{ address, signed }` (the wallet-signed XDR) → `{ hash }`
 
-The sponsor countersigns only the exact transaction it built, and only if the recipient has signed it.
+Kaabo countersigns only the exact transaction it built, and only if the wallet has signed it. It adds only the signatures the transaction needs, because Stellar refuses spare ones.
 
 ## Sending: the other half
 
@@ -67,7 +71,7 @@ Call it while the sender types the address, so the UI can explain the route befo
 - `amount` is a decimal string with at most 7 places. `expiresIn` is in seconds, between `config.minExpirySeconds` (20 on Testnet, 3600 on mainnet) and `config.maxExpirySeconds` (30 days). It is used only when the payment is parked.
 - **Direct:** one `payment` signed by the sender.
 - **Park:** `beginSponsoringFutureReserves` → `createClaimableBalance` → `endSponsoringFutureReserves`. Kaabo's sponsor carries the balance's reserve (1 XLM for two claimants), so a sender holding only USDC can still pay. The reserve returns to the sponsor when the payment is claimed or reclaimed. The recipient can claim before `expiresAt`; the sender can reclaim from then on, and never both.
-- Kaabo's sponsor pays the network fee on both routes.
+- Kaabo pays the network fee on both routes (`feePaidBy`).
 - Then sign `xdr` in the wallet and call `submit` with the sender's address, the same as for `activate`.
 
 ### `outbox` → what this sender parked that nobody has claimed yet
