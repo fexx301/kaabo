@@ -56,6 +56,7 @@ const report = {
   sampled: known.length, from: dates[0], to: dates.at(-1), totalUsdc: +usdc(known).toFixed(2),
   unconditionalOnly: unconditional,
   recipient: Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, { balances: v.length, usdc: +usdc(v).toFixed(2) }])),
+  stuckAtLeastMinimum: [...rows["no-account"], ...rows["no-trustline"]].filter((b) => Number(b.amount) >= net.minClaimUsdc).length,
   distinctRecipients: new Set(known.map(to)).size, distinctSenders: new Set(creators.values()).size,
 };
 console.log(JSON.stringify(report, null, 2));
