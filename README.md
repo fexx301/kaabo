@@ -9,7 +9,7 @@
 
 *Kaabo* is Yoruba for "welcome". **Anyone can pay you. You sign once.**
 
-**On 19 December 2026, 174 of the 200 most recent outstanding Circle USDC claimable balances on Stellar mainnet (1,898 USDC) were parked for addresses that couldn't take a plain USDC payment: 85 had no account, 89 no USDC trustline.** Run `npm run audit:mainnet` to measure it yourself; the script reads public Horizon data and takes about 15 seconds. It doesn't say who those recipients are or whether they know the money is there.
+**On 23 December 2026, 185 of the 200 most recent outstanding Circle USDC claimable balances on Stellar mainnet (2,254 USDC, from 177 senders) were parked for addresses that couldn't take a plain USDC payment: 91 had no account, 94 no USDC trustline.** Run `npm run audit:mainnet` to measure it yourself; the script reads public Horizon data and takes about 20 seconds. It doesn't say who those recipients are or whether they know the money is there.
 
 Picture a designer in Lagos whose client abroad owes her 20 USDC. Since October 2026 her MetaMask wallet has a Stellar address, so she shares it. It still can't take its first dollar. The account doesn't exist until someone deposits 1 XLM, and USDC needs a trustline (MetaMask's "Activate") before a payment can land. If the client sends anyway, the payment fails. The usual Stellar workaround is a *claimable balance*, which parks the money on the ledger for her address. MetaMask doesn't show those at all: no token, no activity, no notification. We checked on mainnet.
 

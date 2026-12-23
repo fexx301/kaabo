@@ -33,3 +33,7 @@ export async function fetchInbox(net, address, now = Date.now() / 1000) {
   const records = (await res.json())._embedded.records;
   return classify(records, address, net, now);
 }
+
+// Who a parked payment is for: the claimant who didn't create it. Claimants come in no fixed order.
+export const recipientOf = (balance, creator) =>
+  (balance.claimants.find((c) => c.destination !== creator) ?? balance.claimants[0]).destination;

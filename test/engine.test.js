@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Account, Keypair } from "@stellar/stellar-sdk";
 import { NETWORKS } from "../src/config.js";
 import { canClaim, claimDeadline } from "../src/predicate.js";
-import { classify } from "../src/inbox.js";
+import { classify, recipientOf } from "../src/inbox.js";
 import { buildActivate, buildPark, independencePlan, independenceXlm, recipientState, spareXlm } from "../src/build.js";
 import { swapCap } from "../src/quote.js";
 import { checkRecipientSignature } from "../src/verify.js";
@@ -166,4 +166,12 @@ test("the swap cap scales with the XLM bought, so a smaller purchase allows less
   assert.equal(swapCap(main, 0.6), 0.12);
   assert.equal(main.requireIndependence, true);
   assert.equal(net.requireIndependence, false);
+});
+
+test("audit: the recipient is the claimant who didn't create the payment, whatever the order", () => {
+  const c = (...ids) => ({ claimants: ids.map((destination) => ({ destination })) });
+  assert.equal(recipientOf(c("R", "S"), "S"), "R");
+  assert.equal(recipientOf(c("S", "R"), "S"), "R");
+  assert.equal(recipientOf(c("R"), "S"), "R");
+  assert.equal(recipientOf(c("S"), "S"), "S", "parked for yourself");
 });
