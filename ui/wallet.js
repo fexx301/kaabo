@@ -17,10 +17,22 @@ export function checkNetwork(config) {
     net.passphrase !== config.passphrase ||
     net.usdcIssuer !== config.usdcIssuer ||
     !StrKey.isValidEd25519PublicKey(config.sponsor) ||
+    !(config.channels ?? []).every((id) => StrKey.isValidEd25519PublicKey(id)) ||
     config.demo !== (net.name === "testnet")
   )
     throw Error("wrong-network");
   return net;
+}
+// The accounts to rebuild a transaction from: its source must be Kaabo's sponsor or one of its channels, never the wallet.
+function sources(config, tx, address) {
+  const before = new Account(tx.source, (BigInt(tx.sequence) - 1n).toString());
+  if (tx.source === config.sponsor) return { sponsorAccount: before };
+  if (!config.channels?.includes(tx.source) || tx.source === address)
+    throw Error("transaction-changed");
+  return {
+    sponsorAccount: new Account(config.sponsor, "0"),
+    channelAccount: before,
+  };
 }
 function response(r) {
   if (r?.error) throw Error(r.error.message || String(r.error));
@@ -105,7 +117,7 @@ export async function connect(kind, config) {
 export const hex = (bytes) =>
   Array.from(bytes, (x) => x.toString(16).padStart(2, "0")).join("");
 // Rebuild the intended activation from local selections and the inbox snapshot.
-// Only the sponsor's current sequence, approved swap terms and expiry come from the quote.
+// Only the source account's current sequence, approved swap terms and expiry come from the quote.
 export function inspect(config, address, inbox, ids, independent, plan) {
   const net = checkNetwork(config);
   const { summary: s, xdr } = plan;
@@ -124,8 +136,7 @@ export function inspect(config, address, inbox, ids, independent, plan) {
   };
   if (
     plan.networkPassphrase !== net.passphrase ||
-    s.feePaidBy !== config.sponsor ||
-    tx.source !== config.sponsor ||
+    s.feePaidBy !== tx.source ||
     !expiry ||
     expiry > Date.now() / 1000 + 330 ||
     tx.signatures.length
@@ -157,10 +168,7 @@ export function inspect(config, address, inbox, ids, independent, plan) {
     mismatch();
   const expected = buildActivate({
     net,
-    sponsorAccount: new Account(
-      config.sponsor,
-      (BigInt(tx.sequence) - 1n).toString(),
-    ),
+    ...sources(config, tx, address),
     recipient: address,
     state: inbox.state,
     balanceIds: ids,
@@ -210,7 +218,6 @@ export function inspectPayment(config, address, intent, plan) {
   const now = Math.floor(Date.now() / 1000);
   if (
     plan.networkPassphrase !== net.passphrase ||
-    tx.source !== config.sponsor ||
     !until ||
     until > now + 330 ||
     tx.signatures.length ||
@@ -220,10 +227,7 @@ export function inspectPayment(config, address, intent, plan) {
     mismatch();
   const args = {
     net,
-    sponsorAccount: new Account(
-      config.sponsor,
-      (BigInt(tx.sequence) - 1n).toString(),
-    ),
+    ...sources(config, tx, address),
     sender: address,
   };
   let expected;
@@ -237,7 +241,7 @@ export function inspectPayment(config, address, intent, plan) {
       s.reason !== intent.reason
     )
       throw Error("recipient-changed");
-    if (s.feePaidBy !== config.sponsor) mismatch();
+    if (s.feePaidBy !== tx.source) mismatch();
     if (s.route === "park") {
       if (
         s.reserveCarriedBy !== config.sponsor ||

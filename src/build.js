@@ -3,6 +3,11 @@ import { BASE_RESERVE, FEE_BUFFER_XLM, MAX_CLAIMS_PER_TX } from "./config.js";
 
 const TX_TIMEOUT = 300;
 const FEE = "10000"; // per operation, stroops: a ceiling; the ledger charges the going rate
+// A channel is a helper account of ours that only lends its sequence number (and pays the fee), so two people
+// signing at once don't queue behind the sponsor. Without one, the sponsor is the source, as on mainnet.
+export const payer = (sponsorAccount, channelAccount) => channelAccount
+  ? { source: channelAccount, asSponsor: { source: sponsorAccount.accountId() } }
+  : { source: sponsorAccount, asSponsor: {} };
 export const usdc = (net) => new Asset("USDC", net.usdcIssuer);
 const xlm = (n) => n.toFixed(7);
 
@@ -43,21 +48,22 @@ export function independencePlan(state) {
 export const independenceXlm = (state) => independencePlan(state).buy;
 
 /**
- * One transaction, sponsor as source and fee payer, recipient as co-signer:
+ * One transaction, sponsor (or a channel) as source and fee payer, recipient as co-signer:
  *   [sponsored create] [sponsored trustline] claim… [swap ≤ swapMax USDC → own XLM, revoke our sponsorships]
  * Stellar applies it all or nothing.
  */
-export function buildActivate({ net, sponsorAccount, recipient, state, balanceIds, independent, swapMax }) {
+export function buildActivate({ net, sponsorAccount, channelAccount, recipient, state, balanceIds, independent, swapMax }) {
   if (balanceIds.length > MAX_CLAIMS_PER_TX) throw Error("too-many-balances");
   const { take, buy } = independent ? independencePlan(state) : { take: 0, buy: 0 };
   if (!balanceIds.length && !take) throw Error("nothing-to-do");
   if (new Set(balanceIds).size !== balanceIds.length) throw Error("duplicate-balance");
   const USDC = usdc(net);
-  const t = new TransactionBuilder(sponsorAccount, { fee: FEE, networkPassphrase: net.passphrase }).setTimeout(TX_TIMEOUT);
+  const { source, asSponsor } = payer(sponsorAccount, channelAccount);
+  const t = new TransactionBuilder(source, { fee: FEE, networkPassphrase: net.passphrase }).setTimeout(TX_TIMEOUT);
   const ownLine = selfFundsTrustline(state);
   const sponsorNew = !state.exists || (!state.hasTrustline && !ownLine);
-  if (sponsorNew) t.addOperation(Op.beginSponsoringFutureReserves({ sponsoredId: recipient }));
-  if (!state.exists) t.addOperation(Op.createAccount({ destination: recipient, startingBalance: "0" }));
+  if (sponsorNew) t.addOperation(Op.beginSponsoringFutureReserves({ sponsoredId: recipient, ...asSponsor }));
+  if (!state.exists) t.addOperation(Op.createAccount({ destination: recipient, startingBalance: "0", ...asSponsor }));
   if (!state.hasTrustline) t.addOperation(Op.changeTrust({ asset: USDC, source: recipient }));
   for (const balanceId of balanceIds) t.addOperation(Op.claimClaimableBalance({ balanceId, source: recipient }));
   if (sponsorNew) t.addOperation(Op.endSponsoringFutureReserves({ source: recipient }));
@@ -69,8 +75,8 @@ export function buildActivate({ net, sponsorAccount, recipient, state, balanceId
     }));
   }
   if (take) {
-    if (!state.exists || state.accountSponsoredByUs) t.addOperation(Op.revokeAccountSponsorship({ account: recipient }));
-    if ((!state.hasTrustline && !ownLine) || state.trustlineSponsoredByUs) t.addOperation(Op.revokeTrustlineSponsorship({ account: recipient, asset: USDC }));
+    if (!state.exists || state.accountSponsoredByUs) t.addOperation(Op.revokeAccountSponsorship({ account: recipient, ...asSponsor }));
+    if ((!state.hasTrustline && !ownLine) || state.trustlineSponsoredByUs) t.addOperation(Op.revokeTrustlineSponsorship({ account: recipient, asset: USDC, ...asSponsor }));
   }
   return t.build();
 }

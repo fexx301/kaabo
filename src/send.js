@@ -1,6 +1,6 @@
 import { Claimant, Operation as Op, TransactionBuilder } from "@stellar/stellar-sdk";
 import { canClaim, claimDeadline } from "./predicate.js";
-import { usdc } from "./build.js";
+import { payer, usdc } from "./build.js";
 
 const TX_TIMEOUT = 300;
 const FEE = "10000";
@@ -23,20 +23,21 @@ export function senderUsdc(account, net) {
 }
 
 /**
- * Sponsor is the source and pays the fee; the sender signs its own operations.
+ * Sponsor (or a channel) is the source and pays the fee; the sender signs its own operations.
  *  direct: one USDC payment.
  *  park:   a claimable balance whose reserve the sponsor carries (released when it is claimed or reclaimed),
  *          so a sender holding only USDC can still pay an address that isn't ready.
  *          Recipient may claim before T; the sender may reclaim from T on. The windows never overlap.
  */
-export function buildSend({ net, sponsorAccount, sender, recipient, amount, route, expiresAt }) {
-  const t = new TransactionBuilder(sponsorAccount, { fee: FEE, networkPassphrase: net.passphrase }).setTimeout(TX_TIMEOUT);
+export function buildSend({ net, sponsorAccount, channelAccount, sender, recipient, amount, route, expiresAt }) {
+  const { source, asSponsor } = payer(sponsorAccount, channelAccount);
+  const t = new TransactionBuilder(source, { fee: FEE, networkPassphrase: net.passphrase }).setTimeout(TX_TIMEOUT);
   const value = Number(amount).toFixed(7);
   if (route === "direct") {
     t.addOperation(Op.payment({ source: sender, destination: recipient, asset: usdc(net), amount: value }));
   } else if (route === "park") {
     const until = String(Math.floor(expiresAt));
-    t.addOperation(Op.beginSponsoringFutureReserves({ sponsoredId: sender }))
+    t.addOperation(Op.beginSponsoringFutureReserves({ sponsoredId: sender, ...asSponsor }))
       .addOperation(Op.createClaimableBalance({
         source: sender, asset: usdc(net), amount: value, claimants: [
           new Claimant(recipient, Claimant.predicateBeforeAbsoluteTime(until)),
@@ -49,8 +50,8 @@ export function buildSend({ net, sponsorAccount, sender, recipient, amount, rout
 }
 
 // The sender takes back an expired payment; the sponsor pays the fee.
-export function buildSenderReclaim({ net, sponsorAccount, sender, balanceId }) {
-  return new TransactionBuilder(sponsorAccount, { fee: FEE, networkPassphrase: net.passphrase })
+export function buildSenderReclaim({ net, sponsorAccount, channelAccount, sender, balanceId }) {
+  return new TransactionBuilder(payer(sponsorAccount, channelAccount).source, { fee: FEE, networkPassphrase: net.passphrase })
     .setTimeout(TX_TIMEOUT)
     .addOperation(Op.claimClaimableBalance({ source: sender, balanceId }))
     .build();

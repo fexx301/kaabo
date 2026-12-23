@@ -524,7 +524,7 @@ export function review() {
     icon(ShieldCheck, 22) +
     "<span><strong>Kaabo pays the network fee.</strong> Your wallet may show a maximum of " +
     amount(st.plan.fee) +
-    " XLM. This is charged to the sponsor.</span></div>" +
+    " XLM. This is charged to Kaabo.</span></div>" +
     "<details><summary>" +
     s.operations.length +
     " operations · one transaction " +
@@ -535,7 +535,7 @@ export function review() {
       .join("") +
     "</ol><small>Recipient</small><code>" +
     esc(st.wallet.address) +
-    "</code><small>Fee sponsor</small><code>" +
+    "</code><small>Fee paid by</small><code>" +
     esc(s.feePaidBy) +
     "</code><small>Transaction hash</small><code>" +
     st.plan.hash +

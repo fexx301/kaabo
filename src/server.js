@@ -9,9 +9,12 @@ import { buildSend, buildSenderReclaim, classifyOutbox, recipientRoute, senderUs
 import { fetchInbox } from "./inbox.js";
 import { buildActivate, buildPark, buildReclaim, independencePlan, independenceXlm, recipientState, selfFundsTrustline, spareXlm, usdc } from "./build.js";
 import { quoteIndependence } from "./quote.js";
-import { checkRecipientSignature } from "./verify.js";
+import { checkRecipientSignature, countersign } from "./verify.js";
+import { channelPool } from "./channels.js";
 
 const PENDING_TTL = 280; // seconds; the built transaction itself expires after 300
+const CHANNEL_TTL = 330; // longer than any built transaction lives, so a late landing can't collide with the next review
+const TESTNET_CHANNELS = 10;
 
 async function horizonGet(net, path) {
   const res = await fetch(net.horizon + path, { signal: AbortSignal.timeout(10_000) }).catch(() => { throw Error("horizon-unavailable"); });
@@ -60,23 +63,58 @@ export function loadSponsor(net) {
   return Keypair.random(); // testnet: throwaway, funded by friendbot at start
 }
 
-export async function createKaabo({ network = "testnet", sponsor } = {}) {
+// Optional helper accounts that let several people sign at once. Testnet makes throwaway ones at start;
+// elsewhere they are named in KAABO_CHANNEL_SECRETS (comma separated), and without them the sponsor is the source.
+export function loadChannels(net) {
+  const secrets = process.env.KAABO_CHANNEL_SECRETS;
+  if (secrets) return secrets.split(",").map((s) => Keypair.fromSecret(s.trim()));
+  return net.friendbot ? Array.from({ length: TESTNET_CHANNELS }, () => Keypair.random()) : [];
+}
+
+async function openChannels(net, sponsor, keypairs) {
+  const t = new TransactionBuilder(await loadAccount(net, sponsor.publicKey()), { fee: "10000", networkPassphrase: net.passphrase }).setTimeout(120);
+  for (const kp of keypairs) t.addOperation(Op.createAccount({ destination: kp.publicKey(), startingBalance: "5" }));
+  const tx = t.build();
+  tx.sign(sponsor);
+  await horizonSubmit(net, tx);
+}
+
+export async function createKaabo({ network = "testnet", sponsor, channels } = {}) {
   const net = NETWORKS[network];
   if (!net) throw Error("unknown network " + network);
   sponsor ??= loadSponsor(net);
+  const pool = channelPool(channels ?? loadChannels(net));
   // Testnet only: an unrelated sender, so discovery never depends on Kaabo having created the payment.
   const demoSender = net.friendbot ? Keypair.random() : null;
-  if (net.friendbot) await Promise.all([friendbot(net, sponsor), friendbot(net, demoSender)]);
+  if (net.friendbot) {
+    await Promise.all([friendbot(net, sponsor), friendbot(net, demoSender)]);
+    if (pool.keys.length && !process.env.KAABO_CHANNEL_SECRETS) await openChannels(net, sponsor, pool.keys);
+  }
   const pending = new Map(); // address -> { hash, until }
   const remember = (address, hash) => {
     const t = Date.now() / 1000;
     for (const [k, v] of pending) if (v.until < t) pending.delete(k); // drop abandoned reviews
     pending.set(address, { hash, until: t + PENDING_TTL });
   };
+  // The source for one review: a free channel, or the sponsor when there is none.
+  const sources = async (holder, sponsorJson) => {
+    const sponsorAccount = new Account(sponsorJson.account_id, sponsorJson.sequence);
+    const kp = pool.lease(holder, Date.now() / 1000 + CHANNEL_TTL);
+    if (!kp) return { sponsorAccount };
+    try {
+      const channelAccount = await loadAccount(net, kp.publicKey());
+      if (channelAccount) return { sponsorAccount, channelAccount };
+    } catch (e) { pool.release(holder); throw e; }
+    pool.release(holder); // configured but not funded
+    return { sponsorAccount };
+  };
+  // Sponsor-sourced transactions go one at a time: the second of two then fails at once as stale, instead of hanging.
+  let line = Promise.resolve();
+  const inLine = (fn) => { const run = line.then(fn); line = run.catch(() => {}); return run; };
 
   const routes = {
     async config() {
-      return { network: net.name, passphrase: net.passphrase, sponsor: sponsor.publicKey(), usdcIssuer: net.usdcIssuer,
+      return { network: net.name, passphrase: net.passphrase, sponsor: sponsor.publicKey(), channels: pool.keys.map((kp) => kp.publicKey()), usdcIssuer: net.usdcIssuer,
         minClaimUsdc: net.minClaimUsdc, maxUsdcPerXlm: net.maxUsdcPerXlm, requireIndependence: net.requireIndependence, minExpirySeconds: net.minExpirySeconds,
         maxExpirySeconds: MAX_EXPIRY_SECONDS, demo: !!demoSender };
     },
@@ -87,8 +125,8 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       return { state, independenceXlm: independenceXlm(state), balances };
     },
 
-    // shortcut: every activation spends the sponsor's sequence number, so two concurrent activations race and
-    // the second submit fails as stale-transaction. Upgrade to a channel account per request before hosting publicly.
+    // shortcut: when every channel is taken (or none is set, as on mainnet) the sponsor's own sequence number is used,
+    // and the second of two overlapping reviews is refused as stale-transaction. Add channels before hosting publicly.
     async activate({ address, balanceIds, independent = true }) {
       const { state, balances } = await routes.inbox({ address });
       const claimable = balances.filter((b) => !b.refusal);
@@ -111,7 +149,7 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       const lockXlm = (state.exists ? 0 : 2 * BASE_RESERVE) + (state.hasTrustline || selfFundsTrustline(state) ? 0 : BASE_RESERVE);
       if (!sponsorJson || spareXlm(sponsorJson) < lockXlm + 0.01) throw Error("sponsor-unfunded");
       const tx = buildActivate({
-        net, sponsorAccount: new Account(sponsorJson.account_id, sponsorJson.sequence), recipient: address,
+        net, ...await sources(address, sponsorJson), recipient: address,
         state, balanceIds: ids, independent, swapMax: swap?.swapMax,
       });
       const hash = tx.hash().toString("hex");
@@ -119,7 +157,7 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       return {
         xdr: tx.toXDR(), networkPassphrase: net.passphrase, hash,
         summary: { claims: ids.length, claimUsdc: +claimUsdc.toFixed(7), createsAccount: !state.exists, addsTrustline: !state.hasTrustline,
-          independent: take > 0, swap, feePaidBy: sponsor.publicKey(), operations: tx.operations.map((o) => o.type) },
+          independent: take > 0, swap, feePaidBy: tx.source, operations: tx.operations.map((o) => o.type) },
       };
     },
 
@@ -154,13 +192,13 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
         if (!sponsorJson || spareXlm(sponsorJson) < 2 * BASE_RESERVE + 0.01) throw Error("sponsor-unfunded");
         expiresAt = Math.floor(Date.now() / 1000 + expiresIn);
       }
-      const tx = buildSend({ net, sponsorAccount: new Account(sponsorJson.account_id, sponsorJson.sequence),
+      const tx = buildSend({ net, ...await sources(address, sponsorJson),
         sender: address, recipient: to, amount: value, route, expiresAt });
       const hash = tx.hash().toString("hex");
       remember(address, hash);
       return {
         xdr: tx.toXDR(), networkPassphrase: net.passphrase, hash,
-        summary: { route, reason, to, amount: value.toFixed(7), expiresAt, feePaidBy: sponsor.publicKey(),
+        summary: { route, reason, to, amount: value.toFixed(7), expiresAt, feePaidBy: tx.source,
           reserveCarriedBy: route === "park" ? sponsor.publicKey() : null, operations: tx.operations.map((o) => o.type) },
       };
     },
@@ -177,20 +215,29 @@ export async function createKaabo({ network = "testnet", sponsor } = {}) {
       if (p.status !== "reclaimable") throw Error("not-claimable-now");
       const sponsorJson = await horizonGet(net, "/accounts/" + sponsor.publicKey());
       if (!sponsorJson) throw Error("sponsor-unfunded");
-      const tx = buildSenderReclaim({ net, sponsorAccount: new Account(sponsorJson.account_id, sponsorJson.sequence), sender: address, balanceId });
+      const tx = buildSenderReclaim({ net, ...await sources(address, sponsorJson), sender: address, balanceId });
       const hash = tx.hash().toString("hex");
       remember(address, hash);
       return { xdr: tx.toXDR(), networkPassphrase: net.passphrase, hash, summary: { amount: p.amount, to: p.to, operations: ["claimClaimableBalance"] } };
     },
 
-    // The wallet's signature is checked against the exact transaction built for it, then the sponsor countersigns.
+    // The wallet's signature is checked against the exact transaction built for it, then Kaabo countersigns.
     async submit({ address, signed }) {
       const p = pending.get(address);
       if (!p || p.until < Date.now() / 1000) throw Error("stale-transaction");
       const tx = checkRecipientSignature({ signedXdr: signed, expectedHash: p.hash, recipient: address, passphrase: net.passphrase });
-      tx.sign(sponsor);
+      countersign(tx, [sponsor, ...pool.keys]);
       pending.delete(address);
-      return { hash: await horizonSubmit(net, tx) };
+      const send = () => horizonSubmit(net, tx);
+      try {
+        const hash = await (tx.source === sponsor.publicKey() ? inLine(send) : send());
+        pool.release(address);
+        return { hash };
+      } catch (e) {
+        // No answer means it may still land, so the channel stays taken until the transaction has expired.
+        if (e.message !== "horizon-unavailable") pool.release(address);
+        throw e;
+      }
     },
   };
 
