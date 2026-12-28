@@ -9,7 +9,8 @@
 
 *Kaabo* is Yoruba for "welcome". **Anyone can pay you. You sign once.**
 
-**Live Testnet demo:** [https://kaabo.duckdns.org](https://kaabo.duckdns.org) *(no wallet or install needed — click **Try with 5 test USDC**)*
+**Live Testnet demo:** [https://kaabo.duckdns.org](https://kaabo.duckdns.org) *(no wallet or install needed — click **Try with 5 test USDC**)*  
+**Demo video (2:31, mainnet MetaMask run):** [https://youtu.be/JUkViCDLCTg](https://youtu.be/JUkViCDLCTg)
 
 **Someone may have paid you already, and your wallet doesn't show it.**
 
