@@ -5,7 +5,7 @@ import { NETWORKS } from "../src/config.js";
 import { canClaim, claimDeadline } from "../src/predicate.js";
 import { classify, fetchClaimableBalances, recipientOf } from "../src/inbox.js";
 import { buildActivate, buildPark, independencePlan, independenceXlm, recipientState, spareXlm } from "../src/build.js";
-import { swapCap } from "../src/quote.js";
+import { hopAsset, pickPath, swapCap } from "../src/quote.js";
 import { checkRecipientSignature } from "../src/verify.js";
 import { rateLimiter } from "../src/server.js";
 
@@ -217,4 +217,33 @@ test("inbox fetch: when 200 records fill the first page, Circle USDC is also que
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("quote path selection: prefers direct when competitive, falls back to cheapest multi-hop DEX path", () => {
+  const hop = { asset_type: "credit_alphanum4", asset_code: "mZAR", asset_issuer: other.publicKey() };
+  assert.equal(pickPath([]), null);
+  assert.deepEqual(
+    pickPath([{ source_amount: "0.20", path: [hop] }, { source_amount: "0.203", path: [] }]).path,
+    [],
+    "direct within 2% wins",
+  );
+  assert.deepEqual(
+    pickPath([{ source_amount: "0.16", path: [hop] }, { source_amount: "1.60", path: [] }]).path,
+    [hop],
+    "much cheaper multi-hop wins",
+  );
+  assert.deepEqual(hopAsset(hop), { code: "mZAR", issuer: other.publicKey() });
+  assert.equal(hopAsset({ asset_type: "native" }), "native");
+});
+
+test("buildActivate encodes multi-hop swapPath on pathPaymentStrictReceive", () => {
+  const swapPath = [{ code: "mZAR", issuer: other.publicKey() }];
+  const tx = buildActivate({
+    net, sponsorAccount: sponsorAccount(), recipient: R.publicKey(), state: { exists: false },
+    balanceIds: ["00000000" + "9".repeat(64)], independent: true, swapMax: 0.2, swapPath,
+  });
+  const swap = tx.operations[5];
+  assert.equal(swap.path.length, 1);
+  assert.equal(swap.path[0].getCode(), "mZAR");
+  assert.equal(swap.path[0].getIssuer(), other.publicKey());
 });

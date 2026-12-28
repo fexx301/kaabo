@@ -33,7 +33,7 @@ Without `balanceIds`, Kaabo claims the claimable balances, up to 10 per transact
 
 Returns `{ xdr, networkPassphrase, hash, summary }`, where `summary` is:
 
-`{ claims, claimUsdc, createsAccount, addsTrustline, independent, swap: { xlm, cost, swapMax } | null, feePaidBy, operations: [...] }`
+`{ claims, claimUsdc, createsAccount, addsTrustline, independent, swap: { xlm, cost, swapMax, path } | null, feePaidBy, operations: [...] }`
 
 `feePaidBy` is the transaction's source: one of `config.channels`, or `config.sponsor`. The browser refuses any other source.
 
@@ -116,7 +116,7 @@ This works only for an outbox entry with `status: "reclaimable"`. Sign it, then 
 | `too-many-balances` | More than 10 at once; claim in batches |
 | `not-enough-usdc-for-independence` | Not enough USDC to buy the wallet's own XLM |
 | `swap-above-cap` | XLM costs more than the cap right now; try later or skip independence |
-| `no-swap-route` | No direct USDC→XLM market at the moment |
+| `no-swap-route` | No USDC→XLM DEX path at the moment |
 | `sponsor-unfunded` | The sponsor can't cover reserves right now |
 | `missing-recipient-signature` / `transaction-changed` / `unreadable-transaction` | The signed transaction isn't the one Kaabo built; nothing was sent |
 | `stale-transaction` | Too long between building and signing; start again |

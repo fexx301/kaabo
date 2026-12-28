@@ -8,7 +8,7 @@ import { NETWORKS, BASE_RESERVE, MAX_CLAIMS_PER_TX, MAX_EXPIRY_SECONDS } from ".
 import { buildSend, buildSenderReclaim, classifyOutbox, recipientRoute, senderUsdc } from "./send.js";
 import { classify, fetchClaimableBalances } from "./inbox.js";
 import { buildActivate, buildPark, buildReclaim, independencePlan, independenceXlm, recipientState, selfFundsTrustline, spareXlm, usdc } from "./build.js";
-import { quoteIndependence } from "./quote.js";
+import { pickPath, quoteIndependence } from "./quote.js";
 import { checkRecipientSignature, countersign } from "./verify.js";
 import { channelPool } from "./channels.js";
 
@@ -192,7 +192,7 @@ export async function createKaabo({ network = "testnet", sponsor, channels } = {
       if (!sponsorJson || spareXlm(sponsorJson) < lockXlm + 0.01) throw Error("sponsor-unfunded");
       const tx = buildActivate({
         net, ...await sources(address, sponsorJson), recipient: address,
-        state, balanceIds: ids, independent, swapMax: swap?.swapMax,
+        state, balanceIds: ids, independent, swapMax: swap?.swapMax, swapPath: swap?.path ?? [],
       });
       const hash = tx.hash().toString("hex");
       remember(address, hash);
@@ -305,9 +305,17 @@ export async function createKaabo({ network = "testnet", sponsor, channels } = {
     const demoBuy = async (amount) => {
       // Testnet DEX: buy USDC with friendbot XLM. Trustline first if missing.
       const acct = await ensureDemoSender();
+      const q = new URLSearchParams({
+        source_assets: "native", destination_asset_type: "credit_alphanum4",
+        destination_asset_code: "USDC", destination_asset_issuer: net.usdcIssuer,
+        destination_amount: Number(amount).toFixed(7),
+      });
+      const paths = await horizonGet(net, "/paths/strict-receive?" + q).catch(() => null);
+      const best = pickPath(paths?._embedded?.records);
+      const path = (best?.path ?? []).map((h) => h.asset_type === "native" ? Asset.native() : new Asset(h.asset_code, h.asset_issuer));
       const t = new TransactionBuilder(new Account(acct.account_id, acct.sequence), { fee: "10000", networkPassphrase: net.passphrase }).setTimeout(120);
       if (!acct.balances.some((b) => b.asset_code === "USDC" && b.asset_issuer === net.usdcIssuer)) t.addOperation(Op.changeTrust({ asset: usdc(net) }));
-      const tx = t.addOperation(Op.pathPaymentStrictReceive({ sendAsset: Asset.native(), sendMax: "5000", destination: demoSender.publicKey(), destAsset: usdc(net), destAmount: String(amount), path: [] })).build();
+      const tx = t.addOperation(Op.pathPaymentStrictReceive({ sendAsset: Asset.native(), sendMax: "5000", destination: demoSender.publicKey(), destAsset: usdc(net), destAmount: String(amount), path })).build();
       tx.sign(demoSender);
       await horizonSubmit(net, tx);
     };

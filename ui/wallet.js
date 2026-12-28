@@ -156,9 +156,20 @@ export function inspect(config, address, inbox, ids, independent, plan) {
     !!s.swap !== !!need
   )
     mismatch();
+  const swapPath = s.swap?.path ?? [];
+  const validHop = (h) =>
+    h === "native" ||
+    (h &&
+      typeof h === "object" &&
+      typeof h.code === "string" &&
+      /^[A-Za-z0-9]{1,12}$/.test(h.code) &&
+      StrKey.isValidEd25519PublicKey(h.issuer));
   if (
     need &&
     (s.swap.xlm !== need ||
+      !Array.isArray(swapPath) ||
+      swapPath.length > 5 ||
+      !swapPath.every(validHop) ||
       !(
         s.swap.cost > 0 &&
         s.swap.cost <= s.swap.swapMax &&
@@ -174,6 +185,7 @@ export function inspect(config, address, inbox, ids, independent, plan) {
     balanceIds: ids,
     independent,
     swapMax: s.swap?.swapMax,
+    swapPath,
   });
   const rebuilt = TransactionBuilder.cloneFrom(expected, {
     timebounds: { minTime: 0, maxTime: expiry },

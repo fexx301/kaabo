@@ -63,6 +63,32 @@ test("temporary signer and locally reconstructed quote bind every operation", as
   checkSignature(await wallet.sign(result.xdr), result, wallet.address);
   plan.summary.swap.swapMax = 0.21;
   assert.throws(check, /transaction-changed/);
+  const hopIssuer = Keypair.random().publicKey();
+  const swapPath = [{ code: "mZAR", issuer: hopIssuer }];
+  const hopTx = buildActivate({
+    net,
+    sponsorAccount: new Account(sponsor, "1"),
+    recipient: wallet.address,
+    state: snapshot.state,
+    balanceIds: [id],
+    independent: true,
+    swapMax: 0.2,
+    swapPath,
+  });
+  const hopPlan = {
+    ...plan,
+    xdr: hopTx.toXDR(),
+    summary: { ...plan.summary, swap: { cost: 0.18, swapMax: 0.2, xlm: 1.6, path: swapPath } },
+  };
+  assert.equal(inspect(config, wallet.address, snapshot, [id], true, hopPlan).summary.swap.path.length, 1);
+  assert.throws(
+    () => inspect(config, wallet.address, snapshot, [id], true, { ...hopPlan, summary: { ...hopPlan.summary, swap: { ...hopPlan.summary.swap, path: [] } } }),
+    /transaction-changed/,
+  );
+  assert.throws(
+    () => inspect(config, wallet.address, snapshot, [id], true, { ...hopPlan, summary: { ...hopPlan.summary, swap: { ...hopPlan.summary.swap, path: [{ code: "BAD!", issuer: hopIssuer }] } } }),
+    /transaction-changed/,
+  );
   await assert.rejects(
     connect("demo", {
       ...NETWORKS.mainnet,

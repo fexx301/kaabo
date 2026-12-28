@@ -9,6 +9,7 @@ export const payer = (sponsorAccount, channelAccount) => channelAccount
   ? { source: channelAccount, asSponsor: { source: sponsorAccount.accountId() } }
   : { source: sponsorAccount, asSponsor: {} };
 export const usdc = (net) => new Asset("USDC", net.usdcIssuer);
+const toAsset = (h) => (h === "native" ? Asset.native() : new Asset(h.code, h.issuer));
 const xlm = (n) => n.toFixed(7);
 
 // What the ledger says about the recipient, reduced to what the builder needs.
@@ -52,7 +53,7 @@ export const independenceXlm = (state) => independencePlan(state).buy;
  *   [sponsored create] [sponsored trustline] claim… [swap ≤ swapMax USDC → own XLM, revoke our sponsorships]
  * Stellar applies it all or nothing.
  */
-export function buildActivate({ net, sponsorAccount, channelAccount, recipient, state, balanceIds, independent, swapMax }) {
+export function buildActivate({ net, sponsorAccount, channelAccount, recipient, state, balanceIds, independent, swapMax, swapPath = [] }) {
   if (balanceIds.length > MAX_CLAIMS_PER_TX) throw Error("too-many-balances");
   const { take, buy } = independent ? independencePlan(state) : { take: 0, buy: 0 };
   if (!balanceIds.length && !take) throw Error("nothing-to-do");
@@ -71,7 +72,7 @@ export function buildActivate({ net, sponsorAccount, channelAccount, recipient, 
     if (!(swapMax > 0)) throw Error("swap-quote-missing");
     t.addOperation(Op.pathPaymentStrictReceive({
       source: recipient, sendAsset: USDC, sendMax: xlm(swapMax), destination: recipient,
-      destAsset: Asset.native(), destAmount: xlm(buy), path: [],
+      destAsset: Asset.native(), destAmount: xlm(buy), path: swapPath.map(toAsset),
     }));
   }
   if (take) {

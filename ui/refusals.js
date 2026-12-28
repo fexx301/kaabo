@@ -21,7 +21,7 @@ export const messages = {
   "swap-above-cap":
     "XLM now costs more than the spending limit. Try again later or leave reserves sponsored.",
   "no-swap-route":
-    "No direct USDC to XLM exchange is available. Try later or leave reserves sponsored.",
+    "No USDC to XLM exchange route is available right now. Try later or leave reserves sponsored.",
   "sponsor-unfunded":
     "Kaabo cannot cover the reserves right now. Please try later.",
   "missing-recipient-signature":
@@ -80,7 +80,7 @@ const independentMessages = {
   "swap-above-cap":
     "XLM currently costs more than the safety cap. Try again shortly.",
   "no-swap-route":
-    "No direct USDC to XLM exchange is available right now. Try again shortly.",
+    "No USDC to XLM exchange route is available right now. Try again shortly.",
 };
 
 export function wording(error, { requireIndependence = false } = {}) {
