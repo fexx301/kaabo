@@ -66,7 +66,7 @@ npm start        # builds the browser app, funds a throwaway sponsor from friend
 ### Tests
 
 ```sh
-npm test             # 43 offline tests: predicates, refusals, transaction shapes for every route, signature checks, wallet-side rebuilds
+npm test             # 48 offline tests: predicates, refusals, transaction shapes for every route, signature checks, wallet-side rebuilds
 npm run e2e          # 19 tests on Testnet through the API, about 5 minutes (below)
 npm run test:ui      # 7 browser tests, including two wallets in two tabs and request links; needs Chrome and `npm start` running
 npm run audit:mainnet  # the mainnet measurement above (read-only)

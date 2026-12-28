@@ -1,6 +1,6 @@
 # Kaabo API: the contract the UI builds on
 
-The engine runs with `npm start` (testnet; `npm run start:mainnet` for mainnet). It serves the UI from `public/` and the API under `/api/`. Every call is `POST` with a JSON body. Errors come back as HTTP 400 with `{ "error": "<refusal>" }`. The refusal words are listed at the end, and each needs plain wording in the UI.
+The engine runs with `npm start` (testnet; `npm run start:mainnet` for mainnet). It serves the UI from `public/`, a liveness endpoint at `GET /healthz`, and the API under `/api/`. Every API call is `POST` with a JSON body. Errors come back as HTTP 400 (or 429 when rate-limited) with `{ "error": "<refusal>" }`. The refusal words are listed at the end, and each needs plain wording in the UI.
 
 ## Flow
 
@@ -135,3 +135,4 @@ This works only for an outbox entry with `status: "reclaimable"`. Sign it, then 
 | `recipient-limit` | The recipient's trustline limit is below the amount |
 | `recipient-changed` | The recipient's account changed between review and submission; nothing was sent |
 | `horizon-unavailable` | The Stellar API didn't answer; retry |
+| `rate-limited` | Too many requests from this connection; wait a minute and try again |

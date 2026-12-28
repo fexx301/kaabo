@@ -5,7 +5,7 @@ import { Account, Keypair } from "@stellar/stellar-sdk/base";
 import { buildActivate } from "../src/build.js";
 import { NETWORKS } from "../src/config.js";
 import { connect, extension, inspect, checkSignature } from "../ui/wallet.js";
-import { messages } from "../ui/refusals.js";
+import { messages, wording } from "../ui/refusals.js";
 import { readFileSync } from "node:fs";
 
 const net = NETWORKS.testnet;
@@ -18,6 +18,13 @@ test("every documented refusal has an explanation", () => {
   ).split("## Refusals")[1];
   for (const [, code] of text.matchAll(/`([a-z-]+)`/g))
     assert.ok(messages[code], code);
+});
+
+test("mainnet wording never tells users to leave reserves sponsored", () => {
+  for (const code of ["not-enough-usdc-for-independence", "swap-above-cap", "no-swap-route"]) {
+    assert.match(wording(code, { requireIndependence: false }), /sponsored/i);
+    assert.doesNotMatch(wording(code, { requireIndependence: true }), /sponsored/i);
+  }
 });
 test("temporary signer and locally reconstructed quote bind every operation", async () => {
   const wallet = await connect("demo", config);

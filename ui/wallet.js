@@ -232,7 +232,12 @@ export function inspectPayment(config, address, intent, plan) {
   };
   let expected;
   if (intent.kind === "reclaim") {
-    if (intent.status !== "reclaimable" || s.route) mismatch();
+    if (
+      intent.status !== "reclaimable" ||
+      s.route ||
+      (s.feePaidBy !== undefined && s.feePaidBy !== tx.source)
+    )
+      mismatch();
     expected = buildSenderReclaim({ ...args, balanceId: intent.id });
   } else {
     if (

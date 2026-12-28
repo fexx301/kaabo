@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { Account, Keypair } from "@stellar/stellar-sdk";
 import { NETWORKS } from "../src/config.js";
 import { canClaim, claimDeadline } from "../src/predicate.js";
-import { classify, recipientOf } from "../src/inbox.js";
+import { classify, fetchClaimableBalances, recipientOf } from "../src/inbox.js";
 import { buildActivate, buildPark, independencePlan, independenceXlm, recipientState, spareXlm } from "../src/build.js";
 import { swapCap } from "../src/quote.js";
 import { checkRecipientSignature } from "../src/verify.js";
+import { rateLimiter } from "../src/server.js";
 
 const net = NETWORKS.testnet;
 const now = 1_800_000_000;
@@ -174,4 +175,46 @@ test("audit: the recipient is the claimant who didn't create the payment, whatev
   assert.equal(recipientOf(c("S", "R"), "S"), "R");
   assert.equal(recipientOf(c("R"), "S"), "R");
   assert.equal(recipientOf(c("S"), "S"), "S", "parked for yourself");
+});
+
+test("inbox: already-active wallets can claim small Circle USDC balances when minClaimUsdc is 0", () => {
+  const live = { abs_before_epoch: String(now + 3600) };
+  const rec = (id, asset, amount) => ({
+    id, asset, amount, sponsor: other.publicKey(), last_modified_time: "x", claimants: [{ destination: R.publicKey(), predicate: live }],
+  });
+  const out = classify([
+    rec("small", `USDC:${net.usdcIssuer}`, "0.1000000"),
+    rec("fake", `USDC:${other.publicKey()}`, "0.1000000"),
+  ], R.publicKey(), net, now, { minClaimUsdc: 0 });
+  assert.deepEqual(Object.fromEntries(out.map((b) => [b.id, b.refusal])), { small: null, fake: "lookalike-usdc" });
+});
+
+test("rateLimiter: caps requests inside the sliding window and recovers after it passes", () => {
+  const lim = rateLimiter({ windowMs: 1000, max: 2 });
+  assert.equal(lim.allow("1.2.3.4", 0), true);
+  assert.equal(lim.allow("1.2.3.4", 100), true);
+  assert.equal(lim.allow("1.2.3.4", 200), false);
+  assert.equal(lim.allow("5.6.7.8", 200), true);
+  assert.equal(lim.allow("1.2.3.4", 1001), true);
+});
+
+test("inbox fetch: when 200 records fill the first page, Circle USDC is also queried directly and merged without duplicates", async () => {
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  const spam = Array.from({ length: 200 }, (_, i) => ({ id: "spam-" + i }));
+  const hiddenUsdc = { id: "real-usdc-201" };
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    const records = String(url).includes("asset=USDC:") ? [spam[0], hiddenUsdc] : spam;
+    return { ok: true, json: async () => ({ _embedded: { records } }) };
+  };
+  try {
+    const out = await fetchClaimableBalances(net, R.publicKey());
+    assert.equal(calls.length, 2);
+    assert.match(calls[1], new RegExp(`asset=USDC:${net.usdcIssuer}`));
+    assert.equal(out.length, 201);
+    assert.equal(out.at(-1).id, "real-usdc-201");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

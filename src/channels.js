@@ -14,5 +14,8 @@ export function channelPool(keypairs) {
     release(holder) {
       for (const s of slots) if (s.holder === holder) Object.assign(s, { holder: null, until: 0 });
     },
+    suspend(kp, until) {
+      for (const s of slots) if (s.kp === kp) Object.assign(s, { holder: null, until });
+    },
   };
 }

@@ -1,0 +1,6 @@
+{$KAABO_DOMAIN:kaabo.duckdns.org} {
+	encode zstd gzip
+	reverse_proxy kaabo:3190 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

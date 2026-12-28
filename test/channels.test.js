@@ -29,6 +29,16 @@ test("pool: one channel per open review, the same one for the same holder, null 
   assert.equal(channelPool([]).lease("ada", 100, 0), null);
 });
 
+test("pool: a suspended channel is skipped until its cooldown expires", () => {
+  const [a, b] = [Keypair.random(), Keypair.random()];
+  const pool = channelPool([a, b]);
+  assert.equal(pool.lease("ada", 100, 0), a);
+  pool.suspend(a, 60);
+  assert.equal(pool.lease("ada", 100, 10), b, "dry channel skipped in favour of healthy one");
+  assert.equal(pool.lease("ben", 100, 59), null, "still suspended before cooldown");
+  assert.equal(pool.lease("ben", 100, 60), a, "available again once cooldown ends");
+});
+
 test("a channel only lends its sequence number: same operations, and the sponsor still does the sponsoring", () => {
   const plain = activation(), via = activation({ channelAccount: channelAccount() });
   assert.deepEqual(via.operations.map((o) => o.type), plain.operations.map((o) => o.type));
@@ -79,5 +89,10 @@ test("browser: sends and take-backs through a channel are bound to the form too"
   assert.throws(() => { args.channelAccount = channelAccount(); send({ amount: "2" }); }, /transaction-changed/);
   args.channelAccount = channelAccount();
   const back = { kind: "reclaim", status: "reclaimable", id, to: intent.to, amount: intent.amount };
-  assert.equal(inspectPayment(config, S.publicKey(), back, plan(buildSenderReclaim({ ...args, balanceId: id }), { to: back.to, amount: back.amount })).summary.kind, "reclaim");
+  const reclaimTx = buildSenderReclaim({ ...args, balanceId: id });
+  assert.equal(inspectPayment(config, S.publicKey(), back, plan(reclaimTx, { to: back.to, amount: back.amount })).summary.kind, "reclaim");
+  assert.throws(
+    () => inspectPayment(config, S.publicKey(), back, { ...plan(reclaimTx, { to: back.to, amount: back.amount }), summary: { to: back.to, amount: back.amount, feePaidBy: sponsor.publicKey(), operations: ["claimClaimableBalance"] } }),
+    /transaction-changed/,
+  );
 });

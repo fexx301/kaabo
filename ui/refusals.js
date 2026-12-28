@@ -51,6 +51,8 @@ export const messages = {
   "recipient-changed": "The recipient's wallet changed while you were reviewing. Nothing was sent. Check again.",
   "horizon-unavailable":
     "The Stellar network did not respond. Please refresh your inbox.",
+  "rate-limited":
+    "Too many requests right now. Wait a minute and try again.",
   "varial-needed":
     "Varial did not respond. Unlock or install the extension and try again.",
   "wallet-network":
@@ -72,9 +74,20 @@ export const messages = {
   limit: "You can select up to 10 payments.",
   expired: "This payment window closed. Refresh to check its current status.",
 };
-export function wording(error) {
+const independentMessages = {
+  "not-enough-usdc-for-independence":
+    "There is not enough USDC to cover the XLM reserve purchase. Receive or add more USDC first.",
+  "swap-above-cap":
+    "XLM currently costs more than the safety cap. Try again shortly.",
+  "no-swap-route":
+    "No direct USDC to XLM exchange is available right now. Try again shortly.",
+};
+
+export function wording(error, { requireIndependence = false } = {}) {
   const msg = String(error?.message || error);
   const code = msg.split(" ")[0];
+  if (requireIndependence && Object.hasOwn(independentMessages, code))
+    return independentMessages[code];
   if (Object.hasOwn(messages, code)) return messages[code];
   if (/denied|reject|cancel|4001/i.test(msg)) return messages.cancelled;
   if (/wallet|port|install|extension|metamask/i.test(msg))

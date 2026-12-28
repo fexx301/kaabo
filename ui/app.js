@@ -178,7 +178,7 @@ async function run(label, task, top = true) {
   try {
     await task();
   } catch (e) {
-    st.error = wording(e);
+    st.error = wording(e, st.config);
   } finally {
     st.busy = "";
     render();
@@ -539,7 +539,7 @@ modal.addEventListener("submit", (e) => {
         "</code>" +
         button("copy-request", "Copy payment link", "outline");
     } catch (err) {
-      result.textContent = wording(err);
+      result.textContent = wording(err, st.config);
     }
     return;
   }
@@ -590,7 +590,7 @@ function updateForm() {
   form.querySelector("#routing").innerHTML = routePreview();
   form.querySelector("#window").hidden = d.route !== "park";
   form.querySelector("#amount-issue").textContent = issue
-    ? wording(issue) +
+    ? wording(issue, st.config) +
       (issue === "below-minimum"
         ? " Minimum " + usd(st.config.minClaimUsdc) + "."
         : "")
@@ -705,7 +705,7 @@ root.addEventListener("submit", (e) => {
 setInterval(tick, 1000);
 
 init()
-  .catch((e) => (st.error = wording(e)))
+  .catch((e) => (st.error = wording(e, st.config)))
   .finally(render)
   .then(() => {
     if (

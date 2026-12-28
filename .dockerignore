@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+public/dist
+test
+test-results
+probe
+scripts
+deploy
+docs
+playwright.config.js
+*.md

@@ -123,15 +123,23 @@ export function modalBody() {
           "choice",
         ),
     );
-  if (st.dialog === "request")
+  if (st.dialog === "request") {
+    const isLocal =
+      location.hostname === "127.0.0.1" || location.hostname === "localhost";
+    const linkHint = isLocal
+      ? "Local links work on this computer only. Keep temporary wallet tabs open."
+      : temp()
+        ? "Share this link with any sender. Keep this temporary wallet tab open to claim."
+        : "Share this link with any sender. Opening it only fills in the form.";
     return head(
       "Request USDC",
       `<p>Share your public address and an optional amount. The sender will check the route and approve the payment.</p>
  <form id="request-form"><label>Amount in USDC (optional)<input inputmode="decimal" autocomplete="off" name="ask" placeholder="20"></label>
  <small>Recipient · ${st.net.name}</small><code>${esc(st.wallet.address)}</code>
- <small>Local links work on this computer only. Keep temporary wallet tabs open.</small>
+ <small>${linkHint}</small>
  <button class="primary">Create link ${icon(Link2)}</button><div id="request-url" role="status"></div></form>`,
     );
+  }
   if (st.dialog === "choose")
     return head(
       "Connect a wallet",
@@ -336,7 +344,7 @@ export function payment(b, i) {
     "</b></div>" +
     (why
       ? '<p class="warning">' +
-        esc(wording(why)) +
+        esc(wording(why, st.config)) +
         (why === "below-minimum"
           ? " Minimum " + usd(st.config.minClaimUsdc) + "."
           : "") +
@@ -622,7 +630,7 @@ function routeMessage(reason) {
         "This account has not activated USDC. Kaabo will set the payment aside so the recipient can activate and claim it together.",
       ];
     default:
-      return ["Payment unavailable", wording(reason)];
+      return ["Payment unavailable", wording(reason, st.config)];
   }
 }
 
@@ -760,7 +768,7 @@ function outgoingReview() {
  ${back ? "<p>The claim window closed. This payment will return to your wallet.</p><small>Balance ID</small><code>" + esc(s.balanceId) + "</code>" : routePreview()}
  ${park ? "<p>Recipient can claim before <strong>" + esc(dateTime(s.expiresAt)) + "</strong>. After that, only you can take it back. Kaabo covers the 1 XLM reserve until then.</p>" : ""}
  <div class="notice">${icon(ShieldCheck, 22)}<span><strong>Kaabo pays the network fee.</strong> Your wallet may show a maximum of ${amount(st.plan.fee)} XLM.</span></div>
- <details><summary>Transaction details ${icon(ChevronRight)}</summary><ol>${s.operations.map((o) => "<li>" + esc(o) + "</li>").join("")}</ol><small>Sender</small><code>${esc(st.wallet.address)}</code><small>Sponsor</small><code>${esc(st.config.sponsor)}</code><small>Transaction hash</small><code>${st.plan.hash}</code></details>
+ <details><summary>Transaction details ${icon(ChevronRight)}</summary><ol>${s.operations.map((o) => "<li>" + esc(o) + "</li>").join("")}</ol><small>Sender</small><code>${esc(st.wallet.address)}</code><small>Fee paid by</small><code>${esc(s.feePaidBy ?? st.config.sponsor)}</code>${park ? "<small>Reserve carried by</small><code>" + esc(s.reserveCarriedBy ?? st.config.sponsor) + "</code>" : ""}<small>Transaction hash</small><code>${st.plan.hash}</code></details>
  ${button("sign", icon(LockKeyhole) + (temp() ? "Sign with test wallet" : "Sign with " + name[st.wallet.kind]))}
  <small class="secure" id="expiry"></small></section></main>`;
 }
