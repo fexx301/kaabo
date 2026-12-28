@@ -9,6 +9,8 @@
 
 *Kaabo* is Yoruba for "welcome". **Anyone can pay you. You sign once.**
 
+**Live Testnet demo:** [https://kaabo.duckdns.org](https://kaabo.duckdns.org) *(no wallet or install needed — click **Try with 5 test USDC**)*
+
 **Someone may have paid you already, and your wallet doesn't show it.**
 
 A new Stellar address can't take USDC. It has no account until someone deposits 1 XLM, and USDC needs a trustline on top. So some wallets park the payment on the ledger instead, as a *claimable balance*: [HOT Wallet's guide](https://hot-labs.org/blog/how-to-receive-and-send-usdc-on-stellar-step-by-step-guide-in-hot-wallet) and [Fordefi's docs](https://docs.fordefi.com/developers/transaction-types/stellar-claimable-balances) both describe it. The sender is done. The recipient sees nothing: MetaMask shows no token, no activity and no notification for a claimable balance. We checked on mainnet.
@@ -48,7 +50,9 @@ Afterwards Kaabo's sponsor sponsors nothing; it paid 1,300 stroops (0.00013 XLM)
 
 ## How to run
 
-**5 minutes, on Testnet.** You need Node 22.12 or later. You don't need a wallet, keys or an account.
+**Try it live right now:** open [https://kaabo.duckdns.org](https://kaabo.duckdns.org) (Stellar Testnet, 10 channel accounts, no wallet required) and follow steps 1–6 below.
+
+**Or run locally on Testnet (5 minutes).** You need Node 22.12 or later. You don't need a wallet, keys or an account.
 
 ```sh
 git clone https://github.com/fexx301/kaabo && cd kaabo
@@ -56,7 +60,9 @@ npm install
 npm start        # builds the browser app, funds a throwaway sponsor from friendbot, serves http://127.0.0.1:3190
 ```
 
-1. Open http://127.0.0.1:3190 and choose **Try with 5 test USDC**. A separate test sender buys 5 testnet USDC and parks it for a temporary wallet that lives only in this tab. Kaabo then finds the payment on the ledger like any other. This takes about 10 seconds.
+Self-hosting instructions (Docker + Caddy HTTPS on Google Cloud) are in [deploy/README.md](deploy/README.md).
+
+1. Open https://kaabo.duckdns.org (or http://127.0.0.1:3190 locally) and choose **Try with 5 test USDC**. A separate test sender buys 5 testnet USDC and parks it for a temporary wallet that lives only in this tab. Kaabo then finds the payment on the ledger like any other. This takes about 10 seconds.
 2. Choose **Send lookalike**. A 100 "USDC" from the wrong issuer arrives. It is shown with a warning and can't be selected.
 3. Keep **Fund my own reserves** selected and choose **Review claim**. The review shows what you receive, the capped swap and who pays the fee. **8 operations · one transaction** lists every step.
 4. Choose **Sign with test wallet**, then **Inspect on Stellar** to see the transaction on Stellar Expert.
